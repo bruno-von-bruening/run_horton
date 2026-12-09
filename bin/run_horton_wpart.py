@@ -23,7 +23,7 @@ def parser():
     addar=par.add_argument
     addar('inp', nargs='?', help='Input file (a default input file will be generated if function is run without options)')
     addar('--method', help=f"Partitioning method", default=None, choices=['MBIS','LISA'])
-    addar('--basis', help=f"Partitioning method", default=None)
+    addar('--basis', help='LISA radial basis, e.g. gbasis0 (HORTON-Part default) or set2-11-ravqz', default=None)
     addar('--wfn', type=str, help=f"Wave Function file")
     addar(f"--{rad_grid_flag}", type=int, help=f"Radial Atomic Grid Density keyword")
     addar(f"--{ang_grid_flag}", type=str, help=f"Angular Grid Density keyword")

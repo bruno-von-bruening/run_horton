@@ -25,6 +25,10 @@ Test the installation
     run_horton_wpart.py --exc --wfn <path-to-.fchk-file>
 ```
 
-## CamCASP basis sets
-If CamCASP basis sets should be used, then a single-command installation is required (This requires camcasp to be installed and finds CamCASP basis sets through the $CAMCASP environment variable).
-Go to the ```basis directory```. Find more information in the ```BASIS.md``` file.
+## LISA pro-atom basis sets
+
+Use `--basis gbasis0` for HORTON-Part’s built-in GISA Gaussian basis. Omitting
+`--basis` also selects the HORTON-Part default.
+The package includes the CamCASP-derived radial basis `set2-11-ravqz`.
+Select it with `run_horton_wpart.py --method LISA --basis set2-11-ravqz --wfn <file.fchk> --exc`.
+See the [basis notes](basis/BASIS.md) for element coverage, local overrides, and the CamCASP comparison test.

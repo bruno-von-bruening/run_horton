@@ -12,3 +12,10 @@ classifiers = [
 # [project.scripts]
 [tool.setuptools]
 script-files = ["bin/run_horton_wpart.py", 'bin/qcp_export_envo.py']
+
+[tool.setuptools.package-data]
+"qcp_run_horton.basis" = ["data/set2-11-ravqz/*.yaml", "data/*.txt"]
+
+[tool.pytest.ini_options]
+addopts = "-rs"
+pythonpath = ["src"]

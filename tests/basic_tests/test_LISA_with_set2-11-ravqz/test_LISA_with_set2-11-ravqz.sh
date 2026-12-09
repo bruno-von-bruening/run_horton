@@ -12,4 +12,4 @@ activate_conda_env() {
 
 conda_env=run_horton
 activate_conda_env ${conda_env}
-run_horton_wpart.py --method LISA --basis set2-11-avqz --wfn ../../example_files/pbe0_aug-cc-pVDZ_h2.fchk --exc
+run_horton_wpart.py --method LISA --basis set2-11-ravqz --wfn ../../example_files/pbe0_aug-cc-pVDZ_h2.fchk --exc

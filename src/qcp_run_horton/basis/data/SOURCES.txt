@@ -1,0 +1,12 @@
+set2-11-ravqz was converted to per-element radial-basis YAML from CamCASP
+7.2.2, patch 003, using qcp_run_horton.basis.load_camcasp_basis.
+Source distribution: https://github.com/ajmisquitta/camcasp-bin
+
+H, Li, B, C, N, O, F, Ne use basis/auxiliary/ISA/set2 (A. J. Misquitta).
+Na, Al, Si, P, S, Cl, Ar, Br use the s-functions of basis/auxiliary/aug-cc-pVQZ.
+The auxiliary files credit F. Weigend, A. Köhn and C. Hättig, J. Chem. Phys.
+116, 3175 (2002), and the Na file credits C. Hättig. The converter assigns
+each radial function an equal initial population within its element.
+
+The CamCASP distribution supplies the GNU Lesser General Public License v3.
+See CamCASP-LICENCE.txt and GPL-3.txt in this directory.

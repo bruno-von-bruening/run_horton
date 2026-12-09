@@ -16,7 +16,7 @@ def parser():
         prog=None,
     )
     par.add_argument('TYPE', help=f"Type of basis", choices=type_choices)
-    par.add_argument(f"--{basis_flag}", help=f"Name of basis, if CamCASP basis this specifies which basis to read", default='set2-11-avqz')
+    par.add_argument(f"--{basis_flag}", help=f"Name of basis, if CamCASP basis this specifies which basis to read", default='set2-11-ravqz')
 
     args=par.parse_args()
     def get_arg(tag):

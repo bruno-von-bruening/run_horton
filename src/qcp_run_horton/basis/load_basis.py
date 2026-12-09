@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from . import *
 from .my_basis_set import basis_set, atom_type_basis
 
@@ -124,11 +126,18 @@ def get_basis_directory(basis_home:directory, basis_tag:str) -> directory:
 
 @validate_call
 def load_basis(basis_tag:str):
-    """ """  
-    # Get the directory where basis sets are stored
-    basis_home=get_horton_basis_home()
-    # Check if the given basis_tag occur in this basis directory and return it
-    basis_path=get_basis_directory(basis_home, basis_tag)
+    """Load a local basis override or a basis distributed with the package."""
+    # HORTON-Part ships the original GISA Gaussian pro-atom basis.
+    if basis_tag == "gbasis0":
+        return ExpBasisFuncHelper.from_function_type("gauss")
+
+    # Prefer an explicitly configured local copy of the requested basis.
+    basis_home = Path(__file__).parent / "data"
+    local_home = os.environ.get("RUN_HORTON_HOME")
+    if local_home and (Path(local_home) / "basis" / basis_tag).is_dir():
+        basis_home = Path(local_home) / "basis"
+    basis_path = get_basis_directory(str(basis_home), basis_tag)
+
     # Parse the basis information found in the given basis directory
     the_basis=parse_basis(basis_path)
     # Transform the found data into a horton basis path object

@@ -90,10 +90,12 @@ def load_camcasp_basis( basis_type, camcasp_path:directory|None=None):
             return basis_mix
 
 
+        # Accept the public basis name and the original underscore spelling.
+        mixed_tag = 'set2_11_avqz' if basis_type == 'set2-11-ravqz' else basis_type
         sep='_'
-        if re.match(r'set2'+sep,basis_type):
+        if re.match(r'set2'+sep,mixed_tag):
             # Get the basis sets that will contribute
-            ar=basis_type.split(sep)
+            ar=mixed_tag.split(sep)
             assert len(ar)==3, f"Excpected three segmenets separated by \'{sep}\', got: {basis_type}"
 
             first='set2'

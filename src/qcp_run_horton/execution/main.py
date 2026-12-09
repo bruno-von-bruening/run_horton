@@ -34,7 +34,6 @@ def setup_partitioning(inp_dic):
         if type(basis_type)==type(None):
             basis=None
         elif isinstance(basis_type, str):
-            camcasp_options=['set2','avqz','set2-11-avqz']
             from qcp_run_horton.basis.load_basis import load_basis
             basis=load_basis(basis_tag=basis_type)
         else:

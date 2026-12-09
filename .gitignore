@@ -2,17 +2,16 @@
 build/
 back/
 dist/
-basis/*/
+# Local basis overrides and copies regenerated from the repository root
+/basis/*/
+/set2-11-ravqz/
+/set2_11_avqz/
 **.egg-info/
 tests/basic_tests/*
 !tests/basic_tests/*/*.sh
 tests/open-shell/*
 
 # Local runner and environment exports
-shell_output.err
-shell_output.out
-horton_wpart_controller_example.yaml
-tmp.manipulation.*.fchk
 /package_versions.yaml
 /install/package_versions.yaml
 /test_run_horton_env.yaml
@@ -24,9 +23,13 @@ tmp.manipulation.*.fchk
 /tests/test_high-level_input/mbis_run/
 /tests/test_horton_run/
 /tests/tmp_test/
+/tests/horton_wpart_controller_example.yaml
 
 # Psi4 outputs from generating the example wavefunctions
 /tests/example_files/produce_example_files/**/*.log
 /tests/example_files/produce_example_files/**/*.psi4out
 /tests/example_files/produce_example_files/**/STORAGE_*.yaml
 /tests/example_files/produce_example_files/**/timer.dat
+/tests/example_files/produce_example_files/**/shell_output.err
+/tests/example_files/produce_example_files/**/shell_output.out
+/tests/example_files/produce_example_files/**/tmp.manipulation.*.fchk
