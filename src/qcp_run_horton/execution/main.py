@@ -3,7 +3,7 @@ from qcp_run_horton.parse.controller import horton_wpart_controller
 
 from qcp_run_horton.parse.parser import read_horton_wpart_file
 
-from qcp_run_horton.execution.util  import process_mp2_and_cc_file
+from qcp_run_horton.execution.util import process_mp2_and_cc_file
 
 
 
@@ -54,7 +54,6 @@ def setup_partitioning(inp_dic):
 
 from qcp_run_horton.parse.controller import horton_wpart_controller
 from qcp_global_utils.environment.file_handling import temporary_file
-from qcp_run_horton.execution.util import process_mp2_and_cc_file
 
 
 def main(

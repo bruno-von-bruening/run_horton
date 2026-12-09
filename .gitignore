@@ -7,3 +7,26 @@ basis/*/
 tests/basic_tests/*
 !tests/basic_tests/*/*.sh
 tests/open-shell/*
+
+# Local runner and environment exports
+shell_output.err
+shell_output.out
+horton_wpart_controller_example.yaml
+tmp.manipulation.*.fchk
+/package_versions.yaml
+/install/package_versions.yaml
+/test_run_horton_env.yaml
+/install/test_run_horton_env.yaml
+
+# Test working directories
+/.pytest_cache/
+/tests/test_high-level_input/quick_run/
+/tests/test_high-level_input/mbis_run/
+/tests/test_horton_run/
+/tests/tmp_test/
+
+# Psi4 outputs from generating the example wavefunctions
+/tests/example_files/produce_example_files/**/*.log
+/tests/example_files/produce_example_files/**/*.psi4out
+/tests/example_files/produce_example_files/**/STORAGE_*.yaml
+/tests/example_files/produce_example_files/**/timer.dat
