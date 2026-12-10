@@ -1,6 +1,6 @@
 [project]
 name = "qcp_run_horton"
-version = "0.1.04"
+dynamic = ["version"]
 description = ''
 readme = "README.md"
 requires-python = ">=3.8"
@@ -15,6 +15,13 @@ script-files = ["bin/run_horton_wpart.py", 'bin/qcp_export_envo.py']
 
 [tool.setuptools.package-data]
 "qcp_run_horton.basis" = ["data/set2-11-ravqz/*.yaml", "data/*.txt"]
+
+[tool.setuptools_scm]
+version_file = "src/qcp_run_horton/_version.py"
+
+[build-system]
+requires = ["setuptools>=64", "wheel", "setuptools_scm>=8"]
+build-backend = "setuptools.build_meta"
 
 [tool.pytest.ini_options]
 addopts = "-rs"

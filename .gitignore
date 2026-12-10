@@ -2,6 +2,7 @@
 build/
 back/
 dist/
+/src/qcp_run_horton/_version.py
 # Local basis overrides and copies regenerated from the repository root
 /basis/*/
 /set2-11-ravqz/

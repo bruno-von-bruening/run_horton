@@ -7,7 +7,7 @@ Find it at https://github.com/LISA-partitioning-method/horton-part
 Should work effortlessly with the included conda environment constructor and activate it.
 ```
    # at top-level of this repo
-   conda env update -f install/run_horton_env.yaml && conda activate run_horton
+   conda env update -f install/run_horton_env.yml && conda activate run_horton
 ```
 Install it as a pip package within the new (and activated) environment.
 ```

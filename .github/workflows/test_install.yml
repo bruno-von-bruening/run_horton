@@ -26,12 +26,12 @@ jobs:
           - name: Checkout repo
             uses: actions/checkout@v4
             with:
-              fetch-depth: 1
+              fetch-depth: 0
 
           - name: Build env files with HTTPS + PAT for CI
             shell: bash
             run: |
-              sed 's#git+ssh://git@github.com/#git+https://github.com/#g' install/run_horton_env.yaml > install/run_horton_env_ci.yaml
+              sed 's#git+ssh://git@github.com/#git+https://github.com/#g' install/run_horton_env.yml > install/run_horton_env_ci.yml
 
           - name: Authenticate git for private dependencies
             shell: bash
@@ -43,7 +43,7 @@ jobs:
             with:
               auto-update-conda: true
               activate-environment: run_horton
-              environment-file: install/run_horton_env_ci.yaml
+              environment-file: install/run_horton_env_ci.yml
 
           - name: Install run_horton package into environment
             shell: bash -el {0}

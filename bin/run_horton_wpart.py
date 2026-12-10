@@ -1,9 +1,7 @@
 #!/usr/bin/env python
-import os
-import numpy as np
-import os, sys , glob, re, json 
+import argparse
 
-from qcp_run_horton.execution.main import main
+from qcp_run_horton import __version__
 
 exc_flag='exc'
 rad_grid_flag='rad_grid_dens'
@@ -15,12 +13,12 @@ def parser():
     'If not input file is provided a example input file will be printed. If excution is requested (see flag below) then defaults will be chosen'
     epilog=f"RUN INSTRUCTION:\nJust get a dummy input file by running:\n\t{__file__}\nChange the dummy input file and run\n\t"
     f"{__file__} -inp <*.inp>"
-    import argparse
     par=argparse.ArgumentParser(formatter_class=argparse.RawTextHelpFormatter,
         description=description, epilog=epilog,
     )
     # Add the arguments
     addar=par.add_argument
+    addar("--version", "--version-info", "--version_info", "-vinfo", action="version", version=__version__)
     addar('inp', nargs='?', help='Input file (a default input file will be generated if function is run without options)')
     addar('--method', help=f"Partitioning method", default=None, choices=['MBIS','LISA'])
     addar('--basis', help='LISA radial basis, e.g. gbasis0 (HORTON-Part default) or set2-11-ravqz', default=None)
@@ -47,6 +45,8 @@ def parser():
     kwargs.update( take_defaults= (execute and inp_fi is None))
 
 
+    # Load the calculation dependencies only when running the command.
+    from qcp_run_horton.execution.main import main
     main(inp_fi, method=method, basis=basis,
         rad_grid_dens=rad_grid_dens, ang_grid_dens=ang_grid_dens,
          wfn_file=wfn_file, execute=execute, **kwargs)
