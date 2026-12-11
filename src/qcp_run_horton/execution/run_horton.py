@@ -318,6 +318,11 @@ def exc_partition(mol, grid, rho, method:str, basis=None, solver=None, lmax=4):
         part = MBISWPart(**kwargs)
     elif method == "GISA":
         part = GaussianISAWPart(solver=solver or "quadprog", **kwargs)
+        if basis not in (None, "gbasis0"):
+            from qcp_run_horton.execution.gisa import set_gisa_basis
+            from qcp_run_horton.basis.load_basis import load_basis
+
+            set_gisa_basis(part, load_basis(basis))
     else:  # LISA
         if type(solver)==type(None):
             raise Exception(f"Provide solver as option")

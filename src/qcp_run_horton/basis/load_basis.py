@@ -136,6 +136,8 @@ def load_basis(basis_tag:str):
     local_home = os.environ.get("RUN_HORTON_HOME")
     if local_home and (Path(local_home) / "basis" / basis_tag).is_dir():
         basis_home = Path(local_home) / "basis"
+    elif basis_tag == "set2-11-avqz":
+        basis_tag = "set2-11-ravqz"
     basis_path = get_basis_directory(str(basis_home), basis_tag)
 
     # Parse the basis information found in the given basis directory

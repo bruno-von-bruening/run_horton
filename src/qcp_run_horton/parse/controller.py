@@ -131,8 +131,6 @@ class horton_wpart_controller(controller_model):
         # Select the fitting solver for the requested partitioning method.
         if self.solver is None:
             self.solver = "quadprog" if self.method == "GISA" else "sc"
-        if self.method == "GISA" and self.basis not in (None, "gbasis0"):
-            raise ValueError("GISA uses the built-in Gaussian basis (gbasis0)")
         return self
 
     __defaults__=dict(

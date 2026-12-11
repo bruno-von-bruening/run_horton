@@ -12,15 +12,30 @@ def test_gisa_cli(tmp_path, monkeypatch):
     root = Path(__file__).resolve().parents[1]
     script = root / "bin/run_horton_wpart.py"
     wavefunction = root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk"
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", [str(script), "--method", "GISA", "--wfn", str(wavefunction), "--exc"])
-    runpy.run_path(str(script), run_name="__main__")
+    dipoles = {}
+    for basis, shells in [("gbasis0", 4), ("set2-11-avqz", 9)]:
+        # Keep each CLI run and its result files in a separate directory.
+        directory = tmp_path / basis
+        directory.mkdir()
+        monkeypatch.chdir(directory)
+        monkeypatch.delenv("RUN_HORTON_HOME", raising=False)
+        args = [str(script), "--method", "GISA", "--basis", basis, "--wfn", str(wavefunction), "--exc"]
+        monkeypatch.setattr(sys, "argv", args)
+        runpy.run_path(str(script), run_name="__main__")
 
-    # Check the effective solver, fitted electron populations and multipole export.
-    config = yaml.safe_load(Path("horton_wpart_controller_example.yaml").read_text())
-    assert config["solver"] == "quadprog"
-    solution = json.loads(Path("solution.json").read_text())
-    populations = np.array([site["coefficients"] for site in solution["basis_expansions"]])
-    assert populations.shape == (2, 4)
-    np.testing.assert_allclose(populations.sum(axis=1), 1, atol=1e-4)
-    assert Path("moment.mom").read_text().count("Rank 4\n") == 2
+        # Verify the basis size, default solver and one electron on each H atom.
+        config = yaml.safe_load(Path("horton_wpart_controller_example.yaml").read_text())
+        assert config["solver"] == "quadprog"
+        solution = json.loads(Path("solution.json").read_text())
+        populations = np.array([site["coefficients"] for site in solution["basis_expansions"]])
+        assert populations.shape == (2, shells)
+        np.testing.assert_allclose(populations.sum(axis=1), 1, atol=1e-4)
+
+        # Read Q10 on the first hydrogen from the rank-one row of the ORIENT export.
+        lines = Path("moment.mom").read_text().splitlines()
+        headers = [i for i, line in enumerate(lines) if line.split()[-2:] == ["Rank", "4"]]
+        assert len(headers) == 2
+        dipoles[basis] = float(lines[headers[0] + 2].split()[0])
+
+    # The basis effect must exceed the six-decimal precision of the moment file.
+    assert abs(dipoles["gbasis0"] - dipoles["set2-11-avqz"]) > 1e-5
