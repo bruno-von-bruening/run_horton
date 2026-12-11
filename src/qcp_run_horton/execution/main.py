@@ -1,5 +1,5 @@
 from . import *
-from qcp_run_horton.parse.controller import horton_wpart_controller
+from qcp_run_horton.parse.controller import BeckeRadial, horton_wpart_controller
 
 from qcp_run_horton.parse.parser import read_horton_wpart_file
 
@@ -51,7 +51,6 @@ def setup_partitioning(inp_dic):
     print(f"Using basis of type: {basis_key}")
     return {'solver':solver, 'basis':basis, 'method':method}
 
-from qcp_run_horton.parse.controller import horton_wpart_controller
 from qcp_global_utils.environment.file_handling import temporary_file
 
 
@@ -59,8 +58,6 @@ def main(
         inp_fi:file|None=None, 
         method:str|None=None, 
         basis:str|None=None, 
-        rad_grid_dens: int|None = None, # Atomic grid density
-        ang_grid_dens: str|None = None, # Atomic grid density
         wfn_file:file|None=None, 
         execute:bool=True,
         take_defaults: bool=True,
@@ -85,10 +82,15 @@ def main(
         if not method is None: kwargs.update(dict(method=method))
         if not basis is None: kwargs.update(dict(basis=basis))
         if not wfn_file is None: kwargs.update(dict(wfn_file=wfn_file))
-        if not rad_grid_dens is None: kwargs.update(dict(rad_grid_dens=rad_grid_dens))
-        if not ang_grid_dens is None: kwargs.update(dict(ang_grid_dens=ang_grid_dens))
         dummy_controller=horton_wpart_controller(**horton_wpart_controller.example(**kwargs))
         inp_fi=dummy_controller.write()
+
+        # Include the optional Becke settings in the editable template.
+        with open(inp_fi, "a") as template:
+            template.write("\n# Alternative grid.radial (bohr)\n")
+            values = yaml.safe_dump(BeckeRadial().model_dump(), default_flow_style=True, sort_keys=False).strip()
+            template.write(f"#   radial: {values}\n")
+
         print(f"Wrote input file to {inp_fi}")
     else:
         check_fi=True
@@ -127,7 +129,6 @@ def main(
         args=[ controller.wfn_file, cntrl.method, cntrl.basis ]
         kwargs=dict(
             solver=controller.solver,
-            ang_grid_dens=cntrl.ang_grid_dens,
         )
         return args, kwargs
     def delete_tmp_files():
@@ -136,7 +137,6 @@ def main(
                 os.popen(f"rm {the_file}")
                 print(f"Deleted temportary file \'{the_file}\'")
     
-    controller=horton_wpart_controller(inp_fi)
     args,kwargs=process_information(controller)
     try:
         run_horton(controller,*args, **kwargs)

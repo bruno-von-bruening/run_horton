@@ -1,6 +1,100 @@
-from . import *
+from typing import Annotated, Literal
+
+from grid import BeckeRTransform, BeckeWeights, ExpRTransform, GaussChebyshev, MolGrid, UniformInteger
+from grid.angular import LEBEDEV_NPOINTS
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from qcp_global_utils.parser.parser import controller_model
+
+from . import file
+
+
+RadialPointCount = Annotated[int, Field(ge=2)]
+DEFAULT_ANGULAR_PRESET = "ultrafine"
+
+
+class GridParameters(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class RadialGrid(GridParameters):
+    scheme: str
+    points: RadialPointCount
+
+
+class ExponentialRadial(RadialGrid):
+    scheme: Literal["exponential"] = "exponential"
+    points: RadialPointCount = 200
+    rmin: float = Field(default=0.0005, gt=0)
+    rmax: float = Field(default=20.0, gt=0)
+
+    @model_validator(mode="after")
+    def check_bounds(self):
+        # Exponential shells advance outward from the first point.
+        if self.rmax <= self.rmin:
+            raise ValueError("rmax must exceed rmin")
+        return self
+
+    def build(self):
+        # Map uniform integer nodes onto exponentially spaced radii.
+        return ExpRTransform(self.rmin, self.rmax, self.points - 1).transform_1d_grid(
+            UniformInteger(self.points)
+        )
+
+
+class BeckeRadial(RadialGrid):
+    scheme: Literal["becke"] = "becke"
+    points: RadialPointCount = 150
+    rmin: float = Field(default=1e-4, ge=0)
+    scale: float = Field(default=1.5, gt=0)
+
+    def build(self):
+        # Use the upstream part-gen Gauss–Chebyshev quadrature.
+        return BeckeRTransform(self.rmin, self.scale).transform_1d_grid(GaussChebyshev(self.points))
+
+
+class AngularGrid(GridParameters):
+    scheme: str
+
+
+class PrunedAngular(AngularGrid):
+    scheme: Literal["pruned"] = "pruned"
+    preset: Literal[
+        "coarse", "medium", "fine", "veryfine", "ultrafine",
+        "sg_0", "sg_1", "sg_2", "sg_3", "g1", "g2", "g3", "g4", "g5", "g6", "g7",
+    ] = DEFAULT_ANGULAR_PRESET
+
+
+class FixedAngular(AngularGrid):
+    scheme: Literal["fixed"] = "fixed"
+    points: int = 194
+
+    @field_validator("points")
+    @classmethod
+    def check_lebedev_size(cls, value):
+        # Reject counts that qc-grid would round up to another rule.
+        if value not in LEBEDEV_NPOINTS:
+            raise ValueError(f"Unsupported Lebedev angular point count: {value}")
+        return value
+
+
+class MolecularGrid(GridParameters):
+    radial: Annotated[ExponentialRadial | BeckeRadial, Field(discriminator="scheme")] = Field(
+        default_factory=ExponentialRadial
+    )
+    angular: Annotated[PrunedAngular | FixedAngular, Field(discriminator="scheme")] = Field(
+        default_factory=PrunedAngular
+    )
+    becke_radii: dict[int, Annotated[float, Field(gt=0)]] | None = None
+
+    def build(self, mol):
+        # Keep Becke weighting and angular orientation common across comparisons.
+        weights = BeckeWeights(order=3, radii=self.becke_radii)
+        options = dict(rgrid=self.radial.build(), aim_weights=weights, rotate=0, store=True)
+        if isinstance(self.angular, FixedAngular):
+            return MolGrid.from_size(mol.atnums, mol.atcoords, size=self.angular.points, **options)
+        return MolGrid.from_preset(mol.atnums, mol.atcoords, preset=self.angular.preset, **options)
+
 
 class output_files(controller_model):
     moments_file: str='moment.mom'
@@ -18,10 +112,9 @@ class horton_wpart_controller(controller_model):
     method: str
     basis: str|None =None
     wfn_file: file
-    ang_grid_dens: str='insane'
-    rad_grid_dens: int=200
     print_basis: bool=False
     output: output_files = output_files()
+    grid: MolecularGrid = MolecularGrid()
     
     # LinearISAWPart in https://github.com/LISA-partitioning-method/horton-part
     solver:str='sc'

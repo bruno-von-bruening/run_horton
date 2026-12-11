@@ -192,10 +192,6 @@ class read_horton_wpart_file(input_file_reader):
             'description':'Name of the method, eg LISA'}
         ,{'key':'WAVEFUNCTION',       'default':None, 'required':True, 'alt_nam':['WFN'],
             'description':'File path of wave function file'}
-        ,{'key':'ANG_GRID_DENS',    'default':'insane', 
-            'description':'Angular Density of grids'}
-        ,{'key':'RAD_GRID_DENS',    'default':None, 'type_conv':'int',
-            'description':'Radial Density of grids'}
         ,{'key':'MOMENTS_NAME', 'default':'moments.mom', 'alt_nam':['MOM_NAME','MOM_NAM','MOMENTS_FILE','MOM_FILE','MOM_FI'],
             'description':'Name of final moment file to be outputed'}
         ,{'key':'SOLUTION_NAME', 'default':'solution.json', 'alt_nam':['SOL_NAME', 'SOL_NAM','SOLUTION_FILE','SOL_FI', 'SOL_FILE'],

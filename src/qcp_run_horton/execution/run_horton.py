@@ -9,37 +9,35 @@ import pickle
 import horton_part.core.basis as horton_basis
 from gbasis.evals.eval import evaluate_basis
 from gbasis.wrappers import from_iodata
-from grid import BeckeWeights, ExpRTransform, MolGrid, UniformInteger
 from iodata import load_one
+from pydantic import FilePath
 from scipy.special import gamma # for some HORTON style equation
 import json 
 
 from .util import stamp 
 
-from qcp_run_horton.util.import_helper import * 
-from qcp_run_horton.parse.controller import horton_wpart_controller
+from qcp_run_horton.util.import_helper import molecular_radial_basis, radial_atomic_basis
+from qcp_run_horton.parse.controller import MolecularGrid, horton_wpart_controller
 
 from qcp_global_utils.encoding_and_conversion.encoding import nuclear_charge_to_element_symbol, element_symbol_to_nuclear_charge, get_nshells_for_nuclear_charge
+from qcp_global_utils.environment import val_call
 
 valid_methods=['mbis','lisa']
 
 # setups
 #
-def prepare_grid_and_dens(filename, rad_grid_dens=200, ang_grid_dens='insane'):
+@val_call
+def prepare_grid_and_dens(
+    filename: FilePath,
+    grid_settings: MolecularGrid | None = None,
+):
     """Prepare molecular grid and density."""
-    assert os.path.isfile(filename), f"Not a valid file \'{filename}\'"
-    mol = load_one(filename)
+    # Read the wavefunction from the validated path.
+    mol = load_one(str(filename))
 
     # Specify the integration grid
-    rgrid_dens=rad_grid_dens
-    anggrid_dens=ang_grid_dens
-    rtf = ExpRTransform(5e-4, 2e1, rgrid_dens - 1)
-    uniform_grid = UniformInteger(rgrid_dens)
-    rgrid = rtf.transform_1d_grid(uniform_grid)
-    becke = BeckeWeights()
-    grid = MolGrid.from_preset(
-            mol.atnums, mol.atcoords, preset=anggrid_dens, rgrid=rgrid, aim_weights=becke, rotate=0, store=True
-    )
+    settings = grid_settings or MolecularGrid()
+    grid = settings.build(mol)
 
     # Get the spin-summed density matrix
     one_rdm = mol.one_rdms.get("post_scf", mol.one_rdms.get("scf"))
@@ -312,16 +310,10 @@ def exc_partition(mol, grid, rho, method:str, basis=None, solver=None):
     part.do_moments()
     return part
 
-def run_horton(controller, wfn_fi, method, basis, solver=None, ang_grid_dens=None):
+def run_horton(controller, wfn_fi, method, basis, solver=None):
     """ Run horton for the provided input """
-    # Setup the calculation
-    ## if not ang_grid_dens is None:
-    ##     try:
-    ##         ang_grid_dens=int(ang_grid_dens)
-    ##     except Exception as ex:
-    ##         raise ValueError(f"Could not cast angular grid density to integer: {ang_grid_dens}: {ex}")
-
-    mol, grid, rho = prepare_grid_and_dens(wfn_fi, ang_grid_dens=ang_grid_dens)
+    # Build the grid using the settings for this calculation.
+    mol, grid, rho = prepare_grid_and_dens(wfn_fi, grid_settings=controller.grid)
 
     # Execute Partitioning and save results
     partition=exc_partition(mol, grid, rho, method=method, basis=basis, solver=solver)
