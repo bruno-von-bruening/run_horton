@@ -4,22 +4,16 @@ Runs the horton part package developed by Cheng within the Stamm group.
 Find it at https://github.com/LISA-partitioning-method/horton-part
 
 # Installation
-Should work effortlessly with the included conda environment constructor and activate it.
-```
-   # at top-level of this repo
-   conda env update -f install/run_horton_env.yml && conda activate run_horton
-```
-Install it as a pip package within the new (and activated) environment.
-```
-    # At top-level of this repo 
-    python -m build && pip install . 
-```
-Test the installation
-```
-   pytest
+
+From the repository root, create the environment and install the checkout.
+
+```sh
+conda env create -f install/run_horton_env.yaml
+conda activate run_horton
+pytest
 ```
 
-The environment installs HORTON-Part 1.2.0 and its grid and basis dependencies from PyPI.
+See the [installation guide](install/INSTALL.md) to update an existing environment or refresh dependency pins.
 
 # How to Run
 ```
