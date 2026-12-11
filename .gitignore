@@ -18,6 +18,16 @@ tests/open-shell/*
 /test_run_horton_env.yaml
 /install/test_run_horton_env.yaml
 
+# Local calculation sandbox and checkout instructions
+/sandbox/
+/AGENTS.md
+
+# Local grid comparison runs and planning notes
+/benchmarks/grid/
+/PLAN.md
+/TASK.md
+/tests/example_files/produce_example_files/h2o/
+
 # Test working directories
 /.pytest_cache/
 /tests/test_high-level_input/quick_run/
