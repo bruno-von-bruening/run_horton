@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from qcp_global_utils.parser.parser import controller_model
 
+from qcp_run_horton.methods import partition_method
+
 from . import file
 
 
@@ -117,8 +119,22 @@ class horton_wpart_controller(controller_model):
     print_basis: bool=False
     output: output_files = output_files()
     
-    # LinearISAWPart in https://github.com/LISA-partitioning-method/horton-part
-    solver:str='sc'
+    solver: str | None = None
+
+    @field_validator("method")
+    @classmethod
+    def validate_method(cls, value):
+        return partition_method(value)
+
+    @model_validator(mode="after")
+    def resolve_solver(self):
+        # Select the fitting solver for the requested partitioning method.
+        if self.solver is None:
+            self.solver = "quadprog" if self.method == "GISA" else "sc"
+        if self.method == "GISA" and self.basis not in (None, "gbasis0"):
+            raise ValueError("GISA uses the built-in Gaussian basis (gbasis0)")
+        return self
+
     __defaults__=dict(
         method='LISA',
     )

@@ -3,7 +3,7 @@ import os, sys , glob, re, json
 
 #; sys.path.insert(1,'/home/bruno/opt/lisa_cheng_test/docs/notebooks')
 #from setup import prepare_argument_dict, prepare_grid_and_dens, print_results
-from horton_part import BasisFuncHelper, LinearISAWPart, MBISWPart
+from horton_part import BasisFuncHelper, GaussianISAWPart, LinearISAWPart, MBISWPart
 import pickle 
 
 import horton_part.core.basis as horton_basis
@@ -17,12 +17,11 @@ import json
 from .util import stamp 
 
 from qcp_run_horton.util.import_helper import molecular_radial_basis, radial_atomic_basis
+from qcp_run_horton.methods import partition_method
 from qcp_run_horton.parse.controller import MolecularGrid, horton_wpart_controller
 
 from qcp_global_utils.encoding_and_conversion.encoding import nuclear_charge_to_element_symbol, element_symbol_to_nuclear_charge, get_nshells_for_nuclear_charge
 from qcp_global_utils.environment import val_call
-
-valid_methods=['mbis','lisa']
 
 # setups
 #
@@ -94,7 +93,7 @@ def save_solution(partition, output_file=None):
     atomic_numbers=partition.numbers
 
     if isinstance(partition, MBISWPart): pass
-    elif isinstance(partition, LinearISAWPart):
+    elif isinstance(partition, GaussianISAWPart):
         basis=print_basis(partition.bs_helper, format='json')
     else: raise Exception()
 
@@ -150,7 +149,7 @@ def save_solution(partition, output_file=None):
         # Create atom
     if isinstance(partition, MBISWPart):
         exponent_list, orders_list, coefficient_list, normalization_list = get_mbis_func_info( atomic_numbers, coefficient_raw)
-    elif isinstance(partition, LinearISAWPart):
+    elif isinstance(partition, GaussianISAWPart):
         exponent_list, orders_list, coefficient_list, normalization_list = get_lisa_func_info( basis, atomic_numbers, coefficient_raw)
     else:
         raise Exception()
@@ -314,9 +313,12 @@ def exc_partition(mol, grid, rho, method:str, basis=None, solver=None, lmax=4):
     """Local LISA by solving convex optimization problem."""
 
     kwargs=prepare_argument_dict(mol, grid, rho, lmax=lmax)
-    if method.lower() in ['mbis']:
+    method = partition_method(method)
+    if method == "MBIS":
         part = MBISWPart(**kwargs)
-    elif method.lower() in ['lisa']:
+    elif method == "GISA":
+        part = GaussianISAWPart(solver=solver or "quadprog", **kwargs)
+    else:  # LISA
         if type(solver)==type(None):
             raise Exception(f"Provide solver as option")
         
@@ -326,8 +328,6 @@ def exc_partition(mol, grid, rho, method:str, basis=None, solver=None, lmax=4):
             kwargs['basis_func']=basis_func
         kwargs['solver']=solver
         part = LinearISAWPart(**kwargs)
-    else:
-        raise Exception(f"Unown method: {method}")
 
     part.do_charges()
     part.do_moments()

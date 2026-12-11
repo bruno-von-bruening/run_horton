@@ -1,4 +1,5 @@
 from . import *
+from qcp_run_horton.methods import partition_method
 from qcp_run_horton.parse.controller import BeckeRadial, horton_wpart_controller
 
 from qcp_run_horton.parse.parser import read_horton_wpart_file
@@ -27,7 +28,7 @@ def input_file_parser(inp_fi:file, printout=False):
     return dic
 def setup_partitioning(inp_dic):
     """ Setup calculation, generate supplementary tags and objects """
-    method=inp_dic['METHOD']
+    method=partition_method(inp_dic['METHOD'])
     basis_type=inp_dic['BASIS']
     if method in ['LISA']:
         ### Setup
@@ -39,11 +40,12 @@ def setup_partitioning(inp_dic):
         else:
             raise Exception(f"Invalid type for basis: {type(basis_type)}\n{basis_type}")
         solver='sc'
-    elif method in ['MBIS']:
+    elif method == "MBIS":
         solver='MBIS'
         basis=None
     else:
-        raise Exception(f"Provided method \'{method}\', but is not implemented yet")
+        solver = "quadprog"
+        basis = None
     if type(basis)==type(None):
         basis_key='GISA'
     else:

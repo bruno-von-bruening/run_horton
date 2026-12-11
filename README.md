@@ -51,6 +51,9 @@ in the `.mom` file and 21 Cartesian components in `<method>_moments.txt`.
 
 ## LISA pro-atom basis sets
 
+Use `--method GISA` to fit Gaussian pro-atoms by quadratic programming. GISA uses
+the built-in Gaussian basis and defaults to the `quadprog` solver.
+
 Use `--basis gbasis0` for HORTON-Part’s built-in GISA Gaussian basis. Omitting
 `--basis` also selects the HORTON-Part default.
 The package includes the CamCASP-derived radial basis `set2-11-ravqz`.

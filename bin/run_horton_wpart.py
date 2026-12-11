@@ -2,6 +2,7 @@
 import argparse
 
 from qcp_run_horton import __version__
+from qcp_run_horton.methods import PARTITION_METHODS
 
 exc_flag='exc'
 
@@ -18,7 +19,7 @@ def parser():
     addar=par.add_argument
     addar("--version", "--version-info", "--version_info", "-vinfo", action="version", version=__version__)
     addar('inp', nargs='?', help='Input file (a default input file will be generated if function is run without options)')
-    addar('--method', help=f"Partitioning method", default=None, choices=['MBIS','LISA'])
+    addar('--method', help=f"Partitioning method", default=None, type=str.upper, choices=PARTITION_METHODS)
     addar('--basis', help='LISA radial basis, e.g. gbasis0 (HORTON-Part default) or set2-11-ravqz', default=None)
     addar('--wfn', type=str, help=f"Wave Function file")
     addar('--lmax', type=int, choices=(4, 5), help="Maximum atomic multipole rank (5 includes 32-poles)")

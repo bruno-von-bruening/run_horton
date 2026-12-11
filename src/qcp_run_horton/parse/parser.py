@@ -1,4 +1,5 @@
 from . import *
+from qcp_run_horton.methods import partition_method
 
 class input_file_reader:
     """ Probably similar to control class """
@@ -105,6 +106,8 @@ class input_file_reader:
                     else:
                         raise Exception(f"You provided {value} and conversion as '{type_conv_ex}', "+
                                 f"but expect case-insensitive 'false; or 'true'")
+                elif type_conv_ex == 'method':
+                    conv_value = partition_method(value)
                 elif type_conv_ex=='file':
                     conv_value=os.path.realpath(value)
                     if not os.path.isfile(conv_value):
@@ -188,7 +191,7 @@ class input_file_reader:
 class read_horton_wpart_file(input_file_reader):
     """ Read custom input file in psi4 format """
     options=[
-        {'key':'METHOD',        'default':None, 'required':True, 'alt_nam':['METH'],
+        {'key':'METHOD',        'default':None, 'required':True, 'alt_nam':['METH'], 'type_conv':'method',
             'description':'Name of the method, eg LISA'}
         ,{'key':'WAVEFUNCTION',       'default':None, 'required':True, 'alt_nam':['WFN'],
             'description':'File path of wave function file'}
