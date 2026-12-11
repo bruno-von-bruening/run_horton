@@ -1,0 +1,34 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+from qcp_run_horton.execution.main import main
+
+
+@pytest.mark.parametrize("method", ["MBIS", "LISA"])
+def test_rank_five_moments(tmp_path, monkeypatch, method):
+    # Exercise both YAML selection and the CLI override with H2 along z.
+    wfn = Path(__file__).parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
+    settings = dict(method=method, wfn_file=str(wfn.resolve()), grid={"radial": {"scheme": "exponential", "points": 80}, "angular": {"scheme": "fixed", "points": 110}})
+    override = 5 if method == "MBIS" else None
+    settings["lmax"] = 4 if override else 5
+    monkeypatch.chdir(tmp_path)
+    Path("input.yaml").write_text(yaml.safe_dump(settings))
+    main("input.yaml", lmax=override)
+
+    # Check both exports and the sign reversal of odd-rank axial moments.
+    cartesian = np.loadtxt(f"{method}_moments.txt")
+    assert cartesian.shape == (2, 56)
+    assert np.isfinite(cartesian).all()
+    blocks = Path("moment.mom").read_text().strip().split("\n\n")[1:]
+    assert len(blocks) == 2
+    axial = []
+    for block in blocks:
+        header, *rows = block.splitlines()
+        assert header.endswith("Rank 5")
+        assert [len(row.split()) for row in rows] == [1, 3, 5, 7, 9, 11]
+        axial.append(float(rows[-1].split()[0]))
+    assert abs(axial[0]) > 1e-6
+    assert axial[0] == pytest.approx(-axial[1], abs=2e-6)

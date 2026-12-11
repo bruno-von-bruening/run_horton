@@ -61,6 +61,7 @@ def main(
         wfn_file:file|None=None, 
         execute:bool=True,
         take_defaults: bool=True,
+        lmax: int | None = None,
 ):
     """ Takes dictionary with all information about the run 
     1. Process and check the information
@@ -82,6 +83,7 @@ def main(
         if not method is None: kwargs.update(dict(method=method))
         if not basis is None: kwargs.update(dict(basis=basis))
         if not wfn_file is None: kwargs.update(dict(wfn_file=wfn_file))
+        if lmax is not None: kwargs.update(lmax=lmax)
         dummy_controller=horton_wpart_controller(**horton_wpart_controller.example(**kwargs))
         inp_fi=dummy_controller.write()
 
@@ -98,6 +100,9 @@ def main(
     if check_fi or execute:
         try:
             controller=horton_wpart_controller(inp_fi)
+            # Validate an explicit override of the rank in the input file.
+            if lmax is not None and check_fi:
+                controller = horton_wpart_controller(**(controller.model_dump() | {"lmax": lmax}))
             print(f"Successfully parsed input file: {inp_fi}")
         except Exception as ex: 
             raise Exception(f"Cannot parse input from the provided file: {inp_fi}\n{ex}")

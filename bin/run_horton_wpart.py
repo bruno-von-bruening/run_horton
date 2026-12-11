@@ -21,6 +21,7 @@ def parser():
     addar('--method', help=f"Partitioning method", default=None, choices=['MBIS','LISA'])
     addar('--basis', help='LISA radial basis, e.g. gbasis0 (HORTON-Part default) or set2-11-ravqz', default=None)
     addar('--wfn', type=str, help=f"Wave Function file")
+    addar('--lmax', type=int, choices=(4, 5), help="Maximum atomic multipole rank (5 includes 32-poles)")
     addar(f"--{exc_flag}", action='store_true', help=f"Execute the calculation")
     
     # Parse the args
@@ -42,7 +43,7 @@ def parser():
     # Load the calculation dependencies only when running the command.
     from qcp_run_horton.execution.main import main
     main(inp_fi, method=method, basis=basis,
-         wfn_file=wfn_file, execute=execute, **kwargs)
+         wfn_file=wfn_file, execute=execute, lmax=args.lmax, **kwargs)
     if not execute:
         print(f"Execution flag was not activated. (activate with --{exc_flag})")
 

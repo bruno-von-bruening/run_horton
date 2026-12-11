@@ -50,7 +50,7 @@ def prepare_grid_and_dens(
     print(f"Atomic numbers of the atom \n {mol.atnums}")
     return mol, grid, rho
 #
-def prepare_argument_dict(mol, grid, rho):
+def prepare_argument_dict(mol, grid, rho, lmax=4):
     """Prepare basic input arguments for all AIM methods."""
     kwargs = {
         "coordinates": mol.atcoords,
@@ -58,7 +58,7 @@ def prepare_argument_dict(mol, grid, rho):
         "pseudo_numbers": mol.atnums,
         "grid": grid,
         "moldens": rho,
-        "lmax": 4,
+        "lmax": lmax,
         "maxiter": 1000,
         "threshold": 1e-6,
     }
@@ -232,6 +232,27 @@ def print_basis(basis, format='CamCASP'):
     elif format=='json':
         return basis
 #
+def _write_rank_five_moments(filename, numbers, coordinates, moments, method):
+    """Write complete ORIENT site blocks beyond the qcp_objects rank-four limit."""
+    # HORTON stores each rank in Stone order (m=0, 1c, 1s, ..., lc, ls).
+    if moments.shape != (len(numbers), 36):
+        raise ValueError("Expected 36 spherical moments per site through rank five")
+
+    # Write one row per rank, with coordinates and moments in atomic units.
+    counts = {}
+    with open(filename, "w", encoding="utf-8") as stream:
+        stream.write(f"! {method} atomic multipoles in Stone order, coordinates and moments in atomic units\n\n")
+        for number, xyz, site in zip(numbers, coordinates, moments):
+            symbol = nuclear_charge_to_element_symbol(number)
+            counts[symbol] = counts.get(symbol, 0) + 1
+            position = " ".join(f"{value:14.8f}" for value in xyz)
+            stream.write(f"{symbol}{counts[symbol]:03d} {position}   Type {symbol}  Rank 5\n")
+            for rank in range(6):
+                values = site[rank ** 2:(rank + 1) ** 2]
+                stream.write(" ".join(f"{value:10.6f}" for value in values) + "\n")
+            stream.write("\n")
+
+
 def save_moments(wpart, output_nam=None, method=None):
     nuclear_charges=wpart.numbers
     coordinates=wpart.coordinates
@@ -251,7 +272,10 @@ def save_moments(wpart, output_nam=None, method=None):
 
     from qcp_objects.objects.properties import custom_mtp_mom_file
 
-    custom_mtp_mom_file(output_nam,nuclear_charges,wpart['pure_multipoles'],coords=coordinates, type=method)
+    if wpart.lmax == 5:
+        _write_rank_five_moments(output_nam, nuclear_charges, coordinates, wpart['pure_multipoles'], method)
+    else:
+        custom_mtp_mom_file(output_nam,nuclear_charges,wpart['pure_multipoles'],coords=coordinates, type=method)
     return output_nam
 #
 def save_part(wpart, cntrl:horton_wpart_controller, save_objs='all'):
@@ -286,10 +310,10 @@ def save_part(wpart, cntrl:horton_wpart_controller, save_objs='all'):
 
 ### EXECUTION
 @val_call
-def exc_partition(mol, grid, rho, method:str, basis=None, solver=None):
+def exc_partition(mol, grid, rho, method:str, basis=None, solver=None, lmax=4):
     """Local LISA by solving convex optimization problem."""
 
-    kwargs=prepare_argument_dict(mol, grid, rho)
+    kwargs=prepare_argument_dict(mol, grid, rho, lmax=lmax)
     if method.lower() in ['mbis']:
         part = MBISWPart(**kwargs)
     elif method.lower() in ['lisa']:
@@ -305,7 +329,6 @@ def exc_partition(mol, grid, rho, method:str, basis=None, solver=None):
     else:
         raise Exception(f"Unown method: {method}")
 
-    part._lmax=4
     part.do_charges()
     part.do_moments()
     return part
@@ -316,7 +339,7 @@ def run_horton(controller, wfn_fi, method, basis, solver=None):
     mol, grid, rho = prepare_grid_and_dens(wfn_fi, grid_settings=controller.grid)
 
     # Execute Partitioning and save results
-    partition=exc_partition(mol, grid, rho, method=method, basis=basis, solver=solver)
+    partition=exc_partition(mol, grid, rho, method=method, basis=basis, solver=solver, lmax=controller.lmax)
     # Save multipoles, soltion and KLD
     save_part(partition, controller , save_objs='all')
 

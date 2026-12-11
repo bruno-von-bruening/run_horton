@@ -112,9 +112,10 @@ class horton_wpart_controller(controller_model):
     method: str
     basis: str|None =None
     wfn_file: file
+    grid: MolecularGrid = MolecularGrid()
+    lmax: Literal[4, 5] = 4
     print_basis: bool=False
     output: output_files = output_files()
-    grid: MolecularGrid = MolecularGrid()
     
     # LinearISAWPart in https://github.com/LISA-partitioning-method/horton-part
     solver:str='sc'

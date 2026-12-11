@@ -42,6 +42,13 @@ grid:
     preset: ultrafine
 ```
 
+## Atomic multipoles
+
+LISA and MBIS calculate through rank four by default. Use `--lmax 5` or
+set `lmax: 5` in the input YAML to include atomic 32-poles. The CLI value
+overrides the YAML setting. Each atom gains 11 real spherical components
+in the `.mom` file and 21 Cartesian components in `<method>_moments.txt`.
+
 ## LISA pro-atom basis sets
 
 Use `--basis gbasis0` for HORTON-Part’s built-in GISA Gaussian basis. Omitting
