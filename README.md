@@ -19,6 +19,8 @@ Test the installation
    pytest
 ```
 
+The environment installs HORTON-Part 1.2.0 and its grid and basis dependencies from PyPI.
+
 # How to Run
 ```
     # activate the environment and run at any place (just provide valide path to fchk)
