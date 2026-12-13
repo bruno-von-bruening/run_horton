@@ -36,6 +36,17 @@ grid:
     preset: ultrafine
 ```
 
+## Threads and memory
+
+Set `num_threads: 4` under `hardware_setup` in the controller YAML to limit
+BLAS and OpenMP to four threads. Omitting this setting uses the native library
+defaults. `results.json` records the requested thread limit.
+
+On Linux with a systemd user session, set `memory_limit: 8G` under
+`hardware_setup` in the controller YAML and run `run_horton_wpart.py input.yaml --exc`. The cap applies to
+Python, native libraries, and child processes. The kernel can terminate the job
+if its memory cannot be kept within the cap.
+
 ## Atomic multipoles
 
 LISA and MBIS calculate through rank four by default. Use `--lmax 5` or

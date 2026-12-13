@@ -5,6 +5,7 @@ from grid.angular import LEBEDEV_NPOINTS
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from qcp_global_utils.parser.parser import controller_model
+from qcp_global_utils.shell_processes.memory_scope import validate_memory_limit
 
 from qcp_run_horton.methods import partition_method
 
@@ -110,11 +111,25 @@ class output_files(controller_model):
 #     def __init__(self, *args,**kwargs):
 #         super().__init__(*args,**kwargs)
 
+class HardwareSettings(BaseModel):
+    """Hardware limits shared by the generated and direct calculation runners."""
+    model_config = ConfigDict(extra="forbid")
+    num_threads: Annotated[int, Field(strict=True, gt=0)] | None = Field(default=None, description="BLAS and OpenMP thread limit.")
+    memory_limit: str | None = Field(default=None, description="Process-tree memory limit (e.g. 8G). Null leaves memory uncapped.")
+
+    @field_validator("memory_limit", mode="before")
+    @classmethod
+    def normalize_memory_limit(cls, value):
+        # Accept the same byte counts and binary suffixes as the shared runner.
+        return None if value is None else validate_memory_limit(value)
+
+
 class horton_wpart_controller(controller_model):
     method: str
     basis: str|None =None
     wfn_file: file
     grid: MolecularGrid = MolecularGrid()
+    hardware_setup: HardwareSettings = Field(default_factory=HardwareSettings)
     lmax: Literal[4, 5] = 4
     print_basis: bool=False
     output: output_files = output_files()

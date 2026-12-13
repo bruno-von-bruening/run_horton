@@ -44,3 +44,13 @@ tests/open-shell/*
 /tests/example_files/produce_example_files/**/shell_output.err
 /tests/example_files/produce_example_files/**/shell_output.out
 /tests/example_files/produce_example_files/**/tmp.manipulation.*.fchk
+
+# Calculation logs and direct HORTON outputs
+timer.dat
+shell_output.out
+shell_output.err
+results.json
+kld_history.json
+solution.json
+*_charges.txt
+*_moments.txt

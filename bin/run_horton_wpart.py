@@ -6,6 +6,7 @@ from qcp_run_horton.methods import PARTITION_METHODS
 
 exc_flag='exc'
 
+
 def parser():
     # ARGPARSE
     description='DESCRIPTION:\nThis script runs partitioning according to the HORTON wpart extension.'+ \
@@ -27,6 +28,7 @@ def parser():
     
     # Parse the args
     args=par.parse_args()
+
     def get_args(tag):
         return vars(args)[tag]
     inp_fi=args.inp
@@ -38,7 +40,7 @@ def parser():
     wfn_file=args.wfn
 
     kwargs={}
-    kwargs.update( take_defaults= (execute and inp_fi is None))
+    kwargs.update( take_defaults= (inp_fi is None))
 
 
     # Load the calculation dependencies only when running the command.

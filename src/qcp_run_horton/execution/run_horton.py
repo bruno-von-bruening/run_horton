@@ -1,3 +1,7 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threadpoolctl import threadpool_limits
+
 import numpy as np
 import os, sys , glob, re, json 
 
@@ -287,7 +291,7 @@ def save_part(wpart, cntrl:horton_wpart_controller, save_objs='all'):
 
 
     # Save information
-    result_di={'files':{}}
+    result_di={'files':{}, 'num_threads': cntrl.hardware_setup.num_threads}
     if isinstance(save_objs, list):
         raise Exception()
     elif isinstance(save_objs, str):
@@ -340,13 +344,31 @@ def exc_partition(mol, grid, rho, method:str, basis=None, solver=None, lmax=4):
 
 def run_horton(controller, wfn_fi, method, basis, solver=None):
     """ Run horton for the provided input """
-    # Build the grid using the settings for this calculation.
-    mol, grid, rho = prepare_grid_and_dens(wfn_fi, grid_settings=controller.grid)
+    limit = controller.hardware_setup.memory_limit
+    if limit is not None:
+        from qcp_global_utils.shell_processes.memory_scope import run_in_memory_scope
 
-    # Execute Partitioning and save results
-    partition=exc_partition(mol, grid, rho, method=method, basis=basis, solver=solver, lmax=controller.lmax)
-    # Save multipoles, soltion and KLD
-    save_part(partition, controller , save_objs='all')
+        # Send the validated controller to a child process inside the memory scope.
+        request = dict(controller=controller.model_dump(mode="json", exclude_unset=True), arguments=dict(wfn_fi=str(wfn_fi), method=method, basis=basis, solver=solver))
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "job.json"
+            path.write_text(json.dumps(request), encoding="utf-8")
+            run_in_memory_scope([sys.executable, "-m", "qcp_run_horton.execution.run_horton", str(path)], limit)
+        return
 
-    
+    _execute_horton(controller, wfn_fi, method, basis, solver)
 
+
+def _execute_horton(controller, wfn_fi, method, basis, solver=None):
+    # Scope the native thread limits to this calculation.
+    with threadpool_limits(limits=controller.hardware_setup.num_threads):
+        mol, grid, rho = prepare_grid_and_dens(wfn_fi, grid_settings=controller.grid)
+
+        # Fit the partition and write its outputs under the same limits.
+        partition = exc_partition(mol, grid, rho, method=method, basis=basis, solver=solver, lmax=controller.lmax)
+        save_part(partition, controller, save_objs='all')
+
+if __name__ == "__main__":
+    # Run the requested calculation inside the scope created by qcp_global_utils.
+    request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    _execute_horton(horton_wpart_controller(**request["controller"]), **request["arguments"])

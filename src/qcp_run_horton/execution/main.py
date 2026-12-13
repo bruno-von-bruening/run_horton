@@ -79,13 +79,16 @@ def main(
         )
 
 
+    # Apply explicit CLI settings to generated inputs and existing configurations.
+    overrides = {k: v for k, v in dict(lmax=lmax).items() if v is not None}
+
     check_fi=False
     if inp_fi is None:
         print( f"No input file, will work with dummy file options")
         if not method is None: kwargs.update(dict(method=method))
         if not basis is None: kwargs.update(dict(basis=basis))
         if not wfn_file is None: kwargs.update(dict(wfn_file=wfn_file))
-        if lmax is not None: kwargs.update(lmax=lmax)
+        kwargs.update(overrides)
         dummy_controller=horton_wpart_controller(**horton_wpart_controller.example(**kwargs))
         inp_fi=dummy_controller.write()
 
@@ -102,9 +105,10 @@ def main(
     if check_fi or execute:
         try:
             controller=horton_wpart_controller(inp_fi)
-            # Validate an explicit override of the rank in the input file.
-            if lmax is not None and check_fi:
-                controller = horton_wpart_controller(**(controller.model_dump() | {"lmax": lmax}))
+
+            # Validate overrides against the same schema as the input file.
+            if overrides and check_fi:
+                controller = horton_wpart_controller(**(controller.model_dump() | overrides))
             print(f"Successfully parsed input file: {inp_fi}")
         except Exception as ex: 
             raise Exception(f"Cannot parse input from the provided file: {inp_fi}\n{ex}")
