@@ -34,7 +34,9 @@ from qcp_global_utils.environment import val_call
 def prepare_grid_and_dens(
     filename: FilePath,
     grid_settings: MolecularGridSettings | None = None,
-    block_size: int = 10000,
+    block_size: int | None = None,
+    *,
+    max_threads: int | None = None,
 ):
     """Prepare molecular grid and density."""
     # Read the wavefunction from the validated path.
@@ -46,17 +48,14 @@ def prepare_grid_and_dens(
     # Prefer the correlated spin-summed matrix when evaluating the density on this grid.
     for key in ("post_scf_ao", "post_scf", "scf"):
         if key in mol.one_rdms:
-            evaluator = DensityEvaluator(mol, density_matrix=mol.one_rdms[key])
+            matrix = mol.one_rdms[key]
             break
     else:
         raise ValueError("The wavefunction contains no spin-summed density matrix")
-    # Reuse the prepared evaluator while bounding the GBasis point batch.
-    if block_size < 1:
-        raise ValueError("Density block size must be positive")
-    rho = np.empty(grid.size)
-    for start in range(0, grid.size, block_size):
-        batch = slice(start, start + block_size)
-        rho[batch] = evaluator.evaluate(grid.points[batch])
+
+    # Sample the ordered grid in one request so the provider can choose its batches.
+    evaluator = DensityEvaluator(mol, density_matrix=matrix, batch_size=block_size, max_threads=max_threads)
+    rho = evaluator.evaluate(grid.points)
     nelec = grid.integrate(rho)
     print(f"The number of electrons: {nelec}")
     print(f"Coordinates of the atoms \n {mol.atcoords}")

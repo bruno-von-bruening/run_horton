@@ -79,6 +79,11 @@ defaults. A fully specified grid defines the same ordered points and weights
 for both packages. A future option is a small shared wrapper around `qc-grid`
 and `qc-gbasis` to hold the grid and basis settings.
 
+Set `density_block_size: 1024` under `kernel_settings` in the controller YAML to sample
+1,024 grid points per batch. If omitted or set to `null`, `qcp_density_operations`
+selects the batch size using its timing data and the available threads.
+`hardware_setup.num_threads` caps the threads available to density evaluation.
+
 ## Threads and memory
 
 Set `num_threads: 4` under `hardware_setup` in the controller YAML to limit

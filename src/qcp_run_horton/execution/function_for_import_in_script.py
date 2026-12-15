@@ -315,11 +315,13 @@ def _compute_density(mol):
     """Reproduce the grid and density in memory from the FCHK."""
     with timer.time("Building molecular grid"):
         molecular_grid = build_grid(mol, grid_settings)
-    density = evaluate_density(mol, molecular_grid, block_size=part_settings.get("density_block_size"))
+    block_size = reproducibility_settings.get("sampled_block_size") or part_settings["kernel_settings"]["density_block_size"]
+    density = _sample_density(mol, molecular_grid, block_size)
     return SimpleNamespace(grid=molecular_grid, density=density, weights=molecular_grid.weights)
 
 
-def evaluate_density(mol, grid, block_size=None):
+def _sample_density(mol, grid, block_size):
+    """Reproduce checkpoint samples with GBasis when running the standalone file."""
 
     # Prefer the correlated spin-summed density when the FCHK contains one.
     for key in ("post_scf_ao", "post_scf", "scf"):
@@ -329,7 +331,7 @@ def evaluate_density(mol, grid, block_size=None):
     else:
         raise ValueError("The wavefunction contains no spin-summed density matrix")
 
-    # By default, budget 64 MiB for basis values and their matrix product.
+    # Bound the GBasis workspace when no batch size was requested.
     points = grid.points
     density = np.empty(len(points), dtype=np.result_type(matrix, np.float64))
     if block_size is None:

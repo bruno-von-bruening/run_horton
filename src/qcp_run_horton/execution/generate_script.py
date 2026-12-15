@@ -21,7 +21,7 @@ from .gisa import set_gisa_basis
 from ..methods import partition_method
 from . import function_for_import_in_script
 from .function_for_import_in_script import (
-    evaluate_density, load_wavefunction, make_pro_atom_basis, partition_workflow, report_electron_count,
+    _sample_density, load_wavefunction, make_pro_atom_basis, partition_workflow, report_electron_count,
     report_progress, unpack_wavefunction,
 )
 
@@ -205,6 +205,9 @@ def job_sections(path, method, model, options, settings, output_files, config_me
     reproducibility = dict(**config_metadata,
                            grid_config_sha256=shared_grid.grid_config_hash(model),
                            checkpoint_hashes=checkpoint_hashes)
+    sampled_block = (stored.get("evaluator") or {}).get("block_size")
+    if sampled_block is not None:
+        reproducibility["sampled_block_size"] = sampled_block
     density_options = {"wave_function": options["wave_function"]}
     for name, values in (("part_settings", settings), ("grid_settings", model.model_dump()),
                          ("density_settings", density_options), ("reproducibility_settings", reproducibility),
@@ -223,7 +226,7 @@ def job_sections(path, method, model, options, settings, output_files, config_me
                               indent(grid_construction(model), "        "))
     loader = getsource(function_for_import_in_script.load_grid_and_density)
     helpers.append(loader)
-    helpers.extend([compute, getsource(evaluate_density)])
+    helpers.extend([compute, getsource(_sample_density)])
 
     # Add the selected fit and its output writers.
     helpers.extend(fit_helpers)

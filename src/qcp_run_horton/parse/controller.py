@@ -49,6 +49,12 @@ class HardwareSettings(BaseModel):
         return None if value is None else validate_memory_limit(value)
 
 
+class KernelSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    density_block_size: Annotated[int, Field(strict=True, gt=0)] | None = Field(
+        default=None, description="Points per density batch. Null selects the provider's timing-based default.")
+
+
 class WaveFunction(BaseModel):
     wfn_file: str
 
@@ -71,7 +77,7 @@ class horton_wpart_controller(controller_model):
     hardware_setup: HardwareSettings = Field(default_factory=HardwareSettings)
     lmax: Literal[4, 5] = 4
     solver_settings: SolverSettings = Field(default_factory=SolverSettings)
-    density_block_size: Annotated[int, Field(strict=True, gt=0)] | None = None
+    kernel_settings: KernelSettings = Field(default_factory=KernelSettings)
     output: output_files = output_files()
     
     solver: str | None = None

@@ -102,6 +102,7 @@ def prepare_job_density(controller, wavefunction, directory, *, memory_scoped=Fa
     # Bound the preparation process as well as the partition when a cap is configured.
     limit = controller.hardware_setup.memory_limit
     threads = controller.hardware_setup.num_threads
+    block_size = controller.kernel_settings.density_block_size
     if limit and not memory_scoped:
         from qcp_global_utils.shell_processes.memory_scope import run_in_memory_scope
         with tempfile.TemporaryDirectory() as temporary:
@@ -109,13 +110,21 @@ def prepare_job_density(controller, wavefunction, directory, *, memory_scoped=Fa
             recipe.write_text(yaml.safe_dump(settings.model_dump()))
             argv = [sys.executable, "-m", "qcp_density_operations.density_checkpoint",
                     "--fchk", str(wavefunction), "--grid", str(recipe), "--output", str(path)]
-            if controller.density_block_size is not None:
-                argv += ["--block-size", str(controller.density_block_size)]
+            if block_size is not None:
+                argv += ["--block-size", str(block_size)]
             if threads is not None:
+                argv += ["--max-threads", str(threads)]
                 argv = ["env", f"OMP_NUM_THREADS={threads}", f"OPENBLAS_NUM_THREADS={threads}",
                         f"MKL_NUM_THREADS={threads}", *argv]
             run_in_memory_scope(argv, limit)
         return path
 
+    def report_first_batch(count):
+        print(f"Evaluated the first density batch ({count} grid points).", flush=True)
+
+    # The provider selects the batch size and BLAS threads within the job's limits.
     with threadpool_limits(limits=threads):
-        return prepare_density_checkpoint(wavefunction, settings, path, block_size=controller.density_block_size)
+        return prepare_density_checkpoint(
+            wavefunction, settings, path, block_size=block_size,
+            max_threads=threads, on_first_batch=report_first_batch,
+        )

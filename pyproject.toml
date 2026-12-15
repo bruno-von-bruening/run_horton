@@ -1,7 +1,7 @@
 [project]
 name = "qcp_run_horton"
 dynamic = ["version"]
-dependencies = ["threadpoolctl>=3.5", "ruamel.yaml>=0.17", "qcp_density_operations>=0.2.2.dev17", "qcp_objects>=0.1.1.dev22"]
+dependencies = ["threadpoolctl>=3.5", "ruamel.yaml>=0.17", "qcp_density_operations>=0.2.2.dev21", "qcp_objects>=0.1.1.dev22"]
 description = ''
 readme = "README.md"
 requires-python = ">=3.8"
