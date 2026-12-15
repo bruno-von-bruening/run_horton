@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 import argparse
+from pathlib import Path
 import sys
 
 from qcp_run_horton import __version__
@@ -8,10 +9,24 @@ from qcp_run_horton.methods import PARTITION_METHODS
 exc_flag='exc'
 
 
+def export_environment(arguments):
+    from qcp_versioning import package_docu
+
+    # Forward the exporter arguments to the shared parser.
+    packages = ("qcp_global_utils", "qcp_objects")
+    command = f"{Path(sys.argv[0]).name} export"
+    return package_docu.main_parser("qcp_run_horton", packages, argv=arguments, command=command)
+
+
 def parser():
+    # Dispatch the export command without changing controller-file arguments.
+    if sys.argv[1:2] == ["export"]:
+        return export_environment(sys.argv[2:])
+
     # Describe the two ways to start a job.
     par = argparse.ArgumentParser(
-        description="Generate and run HORTON-Part partitioning jobs from controller YAML."
+        description="Generate and run HORTON-Part partitioning jobs from controller YAML.",
+        epilog="Use 'run_horton_wpart.py export --help' to see environment export options.",
     )
 
     # Add the arguments

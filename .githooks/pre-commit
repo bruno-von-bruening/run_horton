@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Discover the install recipe even when the current shell has no project dependencies.
+root=$(git rev-parse --show-toplevel)
+shopt -s nullglob
+recipes=()
+for recipe in "$root"/install/*_env.{yaml,yml}; do
+    [[ ${recipe##*/} == test_* ]] || recipes+=("$recipe")
+done
+if (( ${#recipes[@]} != 1 )); then
+    echo "Expected one Conda environment recipe in $root/install." >&2
+    exit 1
+fi
+
+# Check activation before invoking Python or running any checks.
+name=$(sed -nE "s/^name:[[:space:]]*['\"]?([[:alnum:]_.-]+)['\"]?([[:space:]]*(#.*)?)$/\1/p" "${recipes[0]}")
+if [[ -z "$name" ]]; then
+    echo "Cannot read the Conda environment name from ${recipes[0]}." >&2
+    exit 1
+fi
+prefix=${CONDA_PREFIX:-}
+if [[ -z "$prefix" || ( ${prefix##*/} != "$name" && ${CONDA_DEFAULT_ENV:-} != "$name" ) ]]; then
+    echo "Pre-commit requires $name. Activate it with: conda activate $name" >&2
+    exit 1
+fi
+exec "$prefix/bin/python" -B -I "$root/tools/git_checks.py" pre-commit

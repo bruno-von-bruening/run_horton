@@ -1,6 +1,7 @@
 """Exercise the CLI and Python API from outside the controller directory."""
 from pathlib import Path
 import re
+import runpy
 from shutil import copyfile
 import subprocess
 import sys
@@ -11,6 +12,51 @@ import yaml
 
 from qcp_run_horton import run_horton
 from qcp_run_horton.parse.controller import horton_wpart_controller
+
+
+def test_export_subcommand_uses_shared_parser(tmp_path, monkeypatch):
+    from qcp_versioning import package_docu
+
+    # Exercise the shared parser while recording the requested exporter action.
+    calls = []
+    monkeypatch.setattr(package_docu, "main", lambda *args, **kwargs: calls.append((args, kwargs)))
+    script = Path(__file__).resolve().parents[1] / "bin/run_horton_wpart.py"
+    recipe = tmp_path / "run_horton_env.yml"
+    arguments = [str(script), "export", "--in-place", "-f", str(recipe)]
+    monkeypatch.setattr(sys, "argv", arguments)
+    runpy.run_path(str(script), run_name="__main__")
+
+    # Forward exporter options and restore the caller's argument list.
+    [(packages, options)] = calls
+    assert packages == ("qcp_run_horton", ("qcp_global_utils", "qcp_objects"))
+    assert options["in_place"] and options["conda_env_file"] == str(recipe)
+    assert sys.argv is arguments
+
+
+@pytest.mark.parametrize("in_place", [False, True])
+def test_export_keeps_long_git_pins_valid(tmp_path, monkeypatch, in_place):
+    from qcp_versioning import package_docu
+
+    # Export the real recipe with stable dependency versions.
+    root = Path(__file__).resolve().parents[1]
+    recipe = tmp_path / "run_horton_env.yml"
+    copyfile(root / "install/run_horton_env.yml", recipe)
+    original = yaml.safe_load(recipe.read_text())
+    monkeypatch.setattr(package_docu, "make_versions", lambda packages: {
+        package: "0.1.0+g123456789" for package in packages
+    })
+    monkeypatch.chdir(tmp_path)
+    command = [str(root / "bin/run_horton_wpart.py"), "export", "-f", str(recipe)]
+    monkeypatch.setattr(sys, "argv", [*command, "--in-place"] if in_place else command)
+    runpy.run_path(command[0], run_name="__main__")
+
+    # Both modes must keep the untouched density-provider pin and update the others.
+    output = recipe if in_place else tmp_path / f"test_{recipe.name}"
+    pip = yaml.safe_load(output.read_text())["dependencies"][-1]["pip"]
+    provider = next(pin for pin in original["dependencies"][-1]["pip"] if "density_operations.git@" in pin)
+    assert provider in pip
+    assert all(any(pin.endswith(f"/{package}.git@123456789") for pin in pip)
+               for package in ("qcp_global_utils", "qcp_objects"))
 
 
 @pytest.mark.parametrize("keep", [False, True])

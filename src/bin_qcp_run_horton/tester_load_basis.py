@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 
-from qcp_run_horton.load_basis import load_basis
+from qcp_run_horton.basis.load_basis import load_basis
 
-load_basis('set2-11-ravqz')
+if __name__ == "__main__":
+    load_basis("set2-11-ravqz")

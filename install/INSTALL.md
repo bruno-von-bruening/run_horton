@@ -37,9 +37,27 @@ With the tested `run_horton` environment active, use this checkout’s exporter
 to record the installed QCP revisions in the recipe.
 
 ```sh
-python bin/qcp_export_envo.py --in-place -f install/run_horton_env.yml
+run_horton_wpart.py export --in-place -f install/run_horton_env.yml
 git diff -- install/run_horton_env.yml
 ```
 
 The exporter updates the global-utils and objects pins. The density provider lives
 in the `density_operations` repository. Set its Git revision in the recipe when updating it.
+
+## Git hooks
+
+Enable both hooks in this checkout with `git config --local core.hooksPath .githooks`.
+Activate the environment named in the install recipe before committing (currently
+`conda activate run_horton`). Pre-commit aborts with the activation command if
+another environment is active or Conda is inactive. Pre-push invokes Conda itself.
+
+- **Pre-commit** checks staged whitespace and imports the checkout's source modules
+  using the shared qcp_global_utils checker. It refreshes and stages the exporter’s
+  dependency pins when those dependencies were built from clean checkouts.
+- **Pre-push** compares the recipe from each distinct commit being pushed with
+  the installed `run_horton` environment. It checks Conda versions, pip requirements,
+  and Git dependency revisions locally. Run `.githooks/pre-push` directly to check
+  the working-tree recipe.
+
+The `run_horton` environment needs a version of `qcp_global_utils` that provides
+the shared Git hooks. The launcher raises `ImportError` if it cannot import them.
