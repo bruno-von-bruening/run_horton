@@ -81,7 +81,9 @@ def test_memory_scoped_checkpoint_uses_job_limits(tmp_path, monkeypatch):
     assert limit == job.hardware_setup.memory_limit
     assert argv[argv.index("--max-threads") + 1] == "2"
     assert argv[argv.index("--block-size") + 1] == "257"
-    assert argv[argv.index("--output") + 1] == str(output)
+    staged = Path(argv[argv.index("--output") + 1])
+    assert staged.name == output.name and staged.parent.parent == output.parent
+    assert not staged.parent.exists()
     with np.load(output) as archive:
         assert archive["density"].shape == (2000,)
         evaluator = yaml.safe_load(archive["provenance_yaml"].item())["evaluator"]

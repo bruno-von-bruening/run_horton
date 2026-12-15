@@ -1,11 +1,13 @@
 """Export the fitted stockholder solution and its common-grid AIM moments."""
 from math import comb
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import yaml
 from ruamel.yaml import YAML
 from qcp_global_utils.environment.file_handling import compress_file
+from qcp_global_utils.shell_processes.resource_report import ProcessResourceUsage
 from qcp_density_operations.density_eval.grid_cache import file_digest
 from qcp_objects import DEFAULT_CONVENTION
 from qcp_objects.file_readers.camcasp_reader import read_mom_file
@@ -59,8 +61,19 @@ def aim_distribution(stockholder, manifest):
                                        length_units="BOHR", ordering=DEFAULT_CONVENTION, cartesian_moments=tensors)
 
 
-def postprocess(controller, manifest_file=None, *, generated_density=None):
+def _original_density_usage(checkpoint):
+    # New HORTON archives retain the original measurement when copied or renamed.
+    with np.load(checkpoint, allow_pickle=False) as archive:
+        if "density_resource_usage_json" in archive:
+            report = ProcessResourceUsage.model_validate_json(archive["density_resource_usage_json"].item())
+            return report.model_dump(mode="json")
+
+    return {}
+
+
+def postprocess(controller, manifest_file=None, *, generated_density=None, density_usage=None, horton_usage=None):
     # Locate the fitted weights and the density used by the standalone calculation.
+    started = perf_counter()
     manifest_path = Path(manifest_file or controller.output.results_file)
     manifest_yaml = YAML()
     manifest_yaml.indent(mapping=4, sequence=4, offset=2)
@@ -68,6 +81,28 @@ def postprocess(controller, manifest_file=None, *, generated_density=None):
     manifest = manifest_yaml.load(manifest_path)
 
     files = manifest["files"]
+
+    # Separate this run's elapsed time from the original cost of a reused density.
+    if horton_usage is not None:
+        reused = not density_usage
+        stats = density_usage or {}
+        checkpoint = files.get("density")
+        if reused and checkpoint:
+            stats = _original_density_usage(Path(checkpoint))
+        manifest["timings"]["density_evaluation"] = 0.0 if reused else stats["wall_seconds"]
+        manifest["timings"]["horton"] = horton_usage["wall_seconds"]
+        manifest["resource_usage"]["density_evaluation"] = dict(reused=reused, **stats)
+        manifest["resource_usage"]["horton"] = horton_usage
+
+        # Publish the two phase reports alongside the other supplementary results.
+        reports = Path("results_supp")
+        reports.mkdir(exist_ok=True)
+        density_report = reports / "density_resources.yml"
+        main_report = reports / "main-run_ressources.yml"
+        manifest_yaml.dump(manifest["resource_usage"]["density_evaluation"], density_report)
+        manifest_yaml.dump(horton_usage, main_report)
+        files["density_resources"] = str(density_report)
+        files["main_run_resources"] = str(main_report)
 
     # Export the common-grid AIM moments from the fitted weights.
     stockholder = FortranStockholderPartition.from_horton_output(files["weights"])
@@ -104,6 +139,7 @@ def postprocess(controller, manifest_file=None, *, generated_density=None):
     if discard:
         manifest["files"].pop("density", None)
         manifest["settings"]["density"]["density_file"] = None
+    manifest.setdefault("timings", {})["postprocessing"] = perf_counter() - started
     manifest_yaml.dump(manifest, manifest_path)
     if compress_history:
         history.unlink()

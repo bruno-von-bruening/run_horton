@@ -106,11 +106,25 @@ nodes and weights, and angular point count on every shell against the grid
 configuration. For pruned grids the expected counts come from the selected
 element-specific qc-grid preset.
 
-HORTON uses `qcp_density_operations` for molecular grid settings, quadrature
-construction, and electron-density evaluation. Each caller can choose its own
-defaults. A fully specified grid defines the same ordered points and weights
-for both packages. A future option is a small shared wrapper around `qc-grid`
-and `qc-gbasis` to hold the grid and basis settings.
+HORTON uses `qcp_density_operations` to validate and build the molecular grid,
+hash the grid settings and quadrature arrays, and evaluate the density. Each
+package can choose its own default grid. A fully specified grid gives the same
+ordered points and weights in both packages. HORTON's Becke radial rule uses
+`quadrature: gauss-chebyshev` and its angular grids use `rotate: 0` by default.
+A future option is a small wrapper around `qc-grid` and `qc-gbasis` that owns
+the shared grid and basis settings for both projects.
+
+During execution the runner reports grid construction, density evaluation,
+partition iterations, moments and output writing. Each timed stage begins with
+`START SECTION: …` and ends with `DONE SECTION: took x.y [s]!` on completion.
+The runner sends progress to standard output and `shell_output.out`. Warnings and errors go to standard error and
+`shell_output.err`. Each direct run starts fresh logs in the working directory.
+If the shell redirects a stream to its log, the shell controls whether to overwrite or append.
+
+For each wavefunction, HORTON prepares one `qcp_density_operations` density
+evaluator and reuses its AO basis for every block of grid points. HORTON
+uses the first available spin-summed density matrix in the order
+`post_scf_ao`, `post_scf`, then `scf`.
 
 Set `density_block_size: 1024` under `kernel_settings` in the controller YAML to sample
 1,024 grid points per batch. If omitted or set to `null`, `qcp_density_operations`
@@ -130,14 +144,20 @@ A fresh execution starts fresh logs. Shell redirection to these filenames also w
 
 ## Threads and memory
 
-Set `num_threads: 4` under `hardware_setup` in the controller YAML to limit
-BLAS and OpenMP to four threads. Omitting this setting uses the native library
-defaults. `results.yml` records the requested thread limit.
+The `hardware_setup` section configures BLAS and OpenMP threads and the
+process-tree memory cap. For example:
 
-On Linux with a systemd user session, set `memory_limit: 8G` under
-`hardware_setup` in the controller YAML and run `run_horton_wpart.py input.yaml --exc`. The cap applies to
-Python, native libraries, and child processes. The kernel can terminate the job
-if its memory cannot be kept within the cap.
+```yaml
+hardware_setup:
+  num_threads: 4
+  memory_limit: 8G
+```
+
+With `num_threads: null`, the native libraries use their environment settings.
+A finite `memory_limit` requires a Linux systemd user session and applies to
+Python, native libraries, and child processes during calculation. Use `null` for
+uncapped execution. The generated standalone script honors the same cap.
+The results manifest records both values under `settings.hardware_setup`.
 
 If a memory-scoped process exits with SIGKILL, the runner reports the
 configured ceiling and a possible memory-limit kill.

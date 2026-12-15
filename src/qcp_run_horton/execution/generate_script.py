@@ -47,7 +47,7 @@ def write_script(controller, filename, *, config_metadata=None, input_directory=
     return path
 
 
-def prepare_script(controller, filename, *, config_metadata=None, input_directory=None, grid_explicit=None, temporary_files=None):
+def prepare_script(controller, filename, *, config_metadata=None, input_directory=None, grid_explicit=None, density_usage=None, temporary_files=None):
     """Return the standalone file and the checkpoint prepared by its wrapper."""
     # Embed ordinary Python values, including integer element keys.
     settings = controller.model_dump(exclude={"output"}, mode="python")
@@ -78,7 +78,8 @@ def prepare_script(controller, filename, *, config_metadata=None, input_director
                                                    controller.grid.model_dump() if explicit else None)
         options["density_file"] = str(checkpoint)
     else:
-        options["density_file"] = str(density_checkpoint.prepare_job_density(controller, prepared, input_area))
+        options["density_file"] = str(density_checkpoint.prepare_job_density(
+            controller, prepared, input_area, density_usage=density_usage))
     if grid_explicit is None:
         grid_explicit = "grid" in controller.model_fields_set
     method = partition_method(settings["method"])

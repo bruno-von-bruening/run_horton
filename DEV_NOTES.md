@@ -26,4 +26,8 @@ The object could also record the resource usage of creating the checkpoint.
 
 Horton writes phase measurements to `results_supp/density_resources.yml` and
 `results_supp/main-run_ressources.yml`. The density report marks cached work as
-reused. qcpAPI's run summary uses the separately measured whole-run report.
+reused. New HORTON checkpoints carry the original density measurement in the
+NPZ member `density_resource_usage_json`, a scalar string containing a
+serialized `ProcessResourceUsage`. Moving the NPZ alone preserves that cost.
+If the checkpoint lacks a measurement, the reused report records only `reused: true`.
+qcpAPI's run summary uses `resource_usage.whole_run` in `store_results.yml`.

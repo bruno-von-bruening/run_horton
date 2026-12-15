@@ -5,6 +5,7 @@ dependencies:
   - python=3.10.16
   - pip
   - pydantic
+  - rich
   - numpy=1.26
   - scipy=1.15
   - pip:

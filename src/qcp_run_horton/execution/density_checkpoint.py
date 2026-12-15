@@ -3,6 +3,7 @@ import contextlib
 import pathlib
 import sys
 import tempfile
+import zipfile
 
 import grid
 import iodata
@@ -13,6 +14,8 @@ from threadpoolctl import threadpool_limits
 from qcp_density_operations.density_checkpoint import grid_arrays, prepare_density_checkpoint
 from qcp_density_operations.density_eval.grid_cache import file_digest
 from qcp_density_operations.grid_settings import MolecularGridSettings, grid_array_hash, grid_config_hash
+from qcp_global_utils.shell_processes.process_resources import monitor_process_resources
+from qcp_global_utils.shell_processes.resource_report import ProcessResourceUsage
 
 
 @contextlib.contextmanager
@@ -83,7 +86,7 @@ def read_density_checkpoint(filename, source_hash=None, requested_grid=None):
     return mol, molecular_grid, rho, settings
 
 
-def prepare_job_density(controller, wavefunction, directory, *, memory_scoped=False):
+def prepare_job_density(controller, wavefunction, directory, *, memory_scoped=False, density_usage=None):
     """Locate or prepare the job's verified density and molecular quadrature."""
     source_hash = file_digest(wavefunction)
     settings = controller.grid
@@ -99,7 +102,27 @@ def prepare_job_density(controller, wavefunction, directory, *, memory_scoped=Fa
         read_density_checkpoint(path, source_hash, settings)
         return path
 
+    # Prepare privately so a reused or relocated checkpoint always carries its original cost.
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory) as staging:
+        staged = pathlib.Path(staging) / path.name
+        with monitor_process_resources(interval=2.0) as usage:
+            _sample_job_density(controller, wavefunction, staged, memory_scoped)
+
+        # Append one scalar NPY member without decompressing or rewriting the density arrays.
+        report = ProcessResourceUsage.model_validate(usage)
+        with zipfile.ZipFile(staged, "a") as archive:
+            with archive.open("density_resource_usage_json.npy", "w") as member:
+                np.save(member, report.model_dump_json(), allow_pickle=False)
+        staged.replace(path)
+    if density_usage is not None:
+        density_usage.update(usage)
+    return path
+
+
+def _sample_job_density(controller, wavefunction, path, memory_scoped):
     # Bound the preparation process as well as the partition when a cap is configured.
+    settings = controller.grid
     limit = controller.hardware_setup.memory_limit
     threads = controller.hardware_setup.num_threads
     block_size = controller.kernel_settings.density_block_size
