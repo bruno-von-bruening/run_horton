@@ -69,3 +69,8 @@ store_results.yml
 *_multipoles.yml
 *_weights.yml
 !tests/fixtures/**/*.yml
+
+# Generated density checkpoints
+density-[0-9a-f]*-[0-9a-f]*.npz
+tmp.density-*.npz
+tmp.density-*.partial

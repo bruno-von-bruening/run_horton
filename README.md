@@ -15,6 +15,19 @@ pytest
 
 See the [installation guide](install/INSTALL.md) to update an existing environment or refresh dependency pins.
 
+# Standalone partition jobs
+
+Run `run_horton_wpart.py input.yml` to write `input_script.py` beside the
+controller and its evaluated grid and density under `input_script.py.inputs/`.
+Use `--script-name partition.py` to choose another filename. Run
+`python input_script.py` to reproduce the default job. The generated script records the
+installed package versions and accepts `density_drop = None` to reproduce
+the sampling from the FCHK in memory.
+
+To reuse an existing checkpoint, set `density.wave_function` to the FCHK and
+`density.density_file` to the NPZ. Paths are relative to the controller.
+The wrapper verifies the source and grid before writing the job.
+
 # How to Run
 ```
     # activate the environment and run at any place (just provide valide path to fchk)

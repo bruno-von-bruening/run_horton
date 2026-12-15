@@ -20,7 +20,7 @@ from pydantic import FilePath
 from scipy.special import gamma # for some HORTON style equation
 import yaml
 
-from .util import process_mp2_and_cc_file, stamp
+from .util import stamp
 
 from qcp_run_horton.util.import_helper import molecular_radial_basis, radial_atomic_basis
 from qcp_run_horton.methods import partition_method
@@ -384,14 +384,14 @@ def run_horton(controller: horton_wpart_controller):
 
 
 def _execute_horton(controller):
-    # The density helper writes beside its input, so stage the FCHK in a private directory.
-    source = Path(controller.wfn_file)
+    from .density_checkpoint import prepare_job_density, read_density_checkpoint
+    from .function_for_import_in_script import unpack_wavefunction
+
+    # A direct job needs its generated checkpoint only while it is fitting.
     with threadpool_limits(limits=controller.hardware_setup.num_threads), TemporaryDirectory() as directory:
-        staged = Path(directory) / source.name
-        copyfile(source, staged)
-        wavefunction = process_mp2_and_cc_file(str(staged))
-        mol, grid, rho = prepare_grid_and_dens(wavefunction, grid_settings=controller.grid,
-                                               block_size=controller.density_block_size or 10000)
+        wavefunction = unpack_wavefunction(Path(controller.wfn_file), Path(directory))
+        checkpoint = prepare_job_density(controller, wavefunction, Path(directory), memory_scoped=True)
+        mol, grid, rho, _ = read_density_checkpoint(checkpoint)
 
         # Fit the partition and write its outputs under the same limits.
         partition = exc_partition(mol, grid, rho, method=controller.method, basis=controller.basis,

@@ -256,6 +256,40 @@ def write_results_manifest(filename, results):
     writer.dump(manifest, pathlib.Path(filename))
 
 
+def load_grid_and_density(filename, mol):
+    """Load the molecular grid, sampled density, and molecular quadrature weights."""
+    with np.load(filename, allow_pickle=False) as archive:
+        # Compare the recorded identities before using the saved quadrature.
+        metadata = yaml.safe_load(archive["provenance_yaml"].item())
+        for key, expected in reproducibility_settings["checkpoint_hashes"].items():
+            if archive[key].item() != expected or metadata.get(key) != expected:
+                raise ValueError(f"{key} mismatched in density file {filename}")
+        if metadata["grid"] != grid_settings:
+            raise ValueError(f"Grid settings mismatched in density file {filename}")
+
+        # Match the grid to the FCHK molecule and retain the archived point order.
+        for key in ("atnums", "atcoords", "atcorenums"):
+            if not np.array_equal(archive[key], getattr(mol, key)):
+                raise ValueError(f"{key} mismatched in density file {filename}")
+
+        # Recover the shell sizes and original orientation of each atomic grid.
+        atoms = []
+        rotate = grid_settings["rotate"]
+        for index, center in enumerate(mol.atcoords):
+            prefix = f"atom{index}/"
+            radial = grid.OneDGrid(archive[prefix + "rgrid/points"], archive[prefix + "rgrid/weights"])
+            sizes = np.diff(archive[prefix + "shell_idxs"])
+            atoms.append(grid.AtomGrid(radial, sizes=sizes, center=center, rotate=rotate))
+        molecular_grid = grid.MolGrid(mol.atnums, atoms, archive["aim_weights"], store=True)
+
+        density = archive["density"]
+        if density.shape != (molecular_grid.size,) or not np.isfinite(density).all():
+            raise ValueError(f"Expected one finite density value per grid point in {filename}")
+        if not np.array_equal(archive["weights"], molecular_grid.weights):
+            raise ValueError(f"Molecular quadrature weights mismatched in density file {filename}")
+        return SimpleNamespace(grid=molecular_grid, density=density, weights=molecular_grid.weights)
+
+
 def _compute_density(mol):
     """Reproduce the grid and density in memory from the FCHK."""
     with timer.time("Building molecular grid"):
@@ -309,9 +343,16 @@ def partition_workflow():
         with timer.time("Loading wavefunction"):
             mol = iodata.load_one(str(script_directory / density_settings["wave_function"]["wfn_file"]))
 
-        sources = dict(density_settings)
+        # Load density (usually should be provided but included _compute_density for reprodubility)
+        sources = dict(density_settings, density_file=None)
         result_files = dict(output_files)
-        sampled = _compute_density(mol)
+        if density_drop is None:
+            sampled = _compute_density(mol)
+        else:
+            density_path = script_directory / density_drop
+            with timer.time("Loading evaluated density and molecular grid"):
+                sampled = load_grid_and_density(density_path, mol)
+            sources["density_file"] = result_files["density"] = str(density_path)
 
         # Compute electro count and raise warning if deviating from integer!
         report_electron_count(np.dot(sampled.weights, sampled.density), mol.nelec)

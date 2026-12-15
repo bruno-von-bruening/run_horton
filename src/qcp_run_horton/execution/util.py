@@ -1,7 +1,5 @@
 import time
 
-from qcp_objects.operations.hack_fchk_file import process_mp2_and_cc_file, process_mp2_file_core
-
 
 def time_stamp(time_zone='Europe/London'):
     """ Create string as time stamp (used for dating files)"""

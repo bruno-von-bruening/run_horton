@@ -38,7 +38,7 @@ def parser():
     settings = dict(method=args.method, basis=args.basis, wfn_file=args.wfn, lmax=args.lmax)
     supplied = {key: value for key, value in settings.items() if value is not None}
     if not args.example and supplied:
-        paths = {}
+        paths = {"wfn_file": "density.wave_function.wfn_file"}
         fields = [paths.get(key, key) for key in supplied]
         par.error(f"Set {', '.join(fields)} in the controller YAML or supply these options with --example")
     if not args.example and not args.inp:

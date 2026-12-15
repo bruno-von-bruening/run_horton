@@ -56,8 +56,7 @@ def write_example_file(*, method=None, basis=None, wfn_file=None, lmax=None):
         options["basis"] = basis
     if lmax is not None:
         options["lmax"] = lmax
-    if wfn_file is not None:
-        options["wfn_file"] = wfn_file
+    options["density"] = {"wave_function": {"wfn_file": wfn_file or "input.fchk"}}
     controller = horton_wpart_controller(**horton_wpart_controller.example(**options))
     return controller.write_example("horton_wpart_controller.yml")
 
@@ -81,10 +80,21 @@ def main(
 
     controller = horton_wpart_controller(str(inp_fi))
 
+    # Resolve input paths relative to the controller while keeping its saved YAML portable.
+    from pathlib import Path
+    directory = Path(inp_fi).resolve().parent
+    controller.density.wave_function.wfn_file = str(directory / controller.wfn_file)
+    if controller.density.density_file:
+        controller.density.density_file = str(directory / controller.density.density_file)
+
     if script_tobegenerated is not None:
-        from pathlib import Path
         from .generate_script import write_script
-        write_script(controller, script_tobegenerated, input_directory=Path(inp_fi).resolve().parent)
+        script = write_script(controller, script_tobegenerated, input_directory=directory)
+        if execute:
+            import subprocess
+            import sys
+            subprocess.run([sys.executable, str(script)], check=True)
+        return
 
     # Dispatch the validated controller to the calculation runner.
     if execute:

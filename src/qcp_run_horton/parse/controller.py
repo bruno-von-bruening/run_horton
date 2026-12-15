@@ -44,10 +44,24 @@ class HardwareSettings(BaseModel):
         return None if value is None else validate_memory_limit(value)
 
 
+class WaveFunction(BaseModel):
+    wfn_file: str
+
+
+class DensityInput(BaseModel):
+    wave_function: WaveFunction
+    density_file: str | None = None
+
+    @field_validator("wave_function", mode="before")
+    @classmethod
+    def accept_filename(cls, value):
+        return {"wfn_file": value} if isinstance(value, str) else value
+
+
 class horton_wpart_controller(controller_model):
     method: str
     basis: str|None =None
-    wfn_file: file
+    density: DensityInput
     grid: MolecularGridSettings = Field(default_factory=MolecularGridSettings)
     hardware_setup: HardwareSettings = Field(default_factory=HardwareSettings)
     lmax: Literal[4, 5] = 4
@@ -56,6 +70,21 @@ class horton_wpart_controller(controller_model):
     output: output_files = output_files()
     
     solver: str | None = None
+
+    @property
+    def wfn_file(self):
+        return self.density.wave_function.wfn_file
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_legacy_wavefunction(cls, values):
+        # Older controllers specify the FCHK at the top level.
+        if isinstance(values, dict) and "wfn_file" in values:
+            values = values.copy()
+            if "density" in values:
+                raise ValueError("Supply the wavefunction only once under density.wave_function")
+            values["density"] = {"wave_function": values.pop("wfn_file")}
+        return values
 
     def write_example(self, output_file=None):
         """Write the editable YAML controller with its generation metadata."""
