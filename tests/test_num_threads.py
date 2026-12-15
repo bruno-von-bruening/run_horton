@@ -1,4 +1,3 @@
-import json
 import runpy
 import sys
 from pathlib import Path
@@ -14,23 +13,27 @@ from qcp_run_horton.parse.controller import horton_wpart_controller
 
 
 def test_job_memory_scope(tmp_path, monkeypatch):
+    import subprocess
     from qcp_global_utils.shell_processes import memory_scope
 
-    # Exercise direct calls without requiring a systemd user session.
+    # Run each real worker command while substituting only the systemd boundary.
+    wfn = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
+    monkeypatch.chdir(tmp_path)
     path = tmp_path / "input.yaml"
-    path.write_text("method: MBIS\nwfn_file: example.fchk\nhardware_setup:\n  memory_limit: 512m\n")
-    controller = horton_wpart_controller(str(path))
+    path.write_text(yaml.safe_dump(dict(method="MBIS", wfn_file=str(wfn),
+                                        hardware_setup={"memory_limit": "512m"})))
     calls = []
 
     def capture(argv, limit):
-        assert argv[:3] == [sys.executable, "-m", "qcp_run_horton.execution.run_horton"]
-        calls.append((json.loads(Path(argv[3]).read_text()), limit))
+        calls.append((argv, limit))
+        return subprocess.run(argv, check=True)
 
     monkeypatch.setattr(memory_scope, "run_in_memory_scope", capture)
-    run_horton.run_horton(controller)
-    assert len(calls) == 1
-    assert calls[0][0]["method"] == "MBIS"
-    assert calls[0][1] == "512M"
+    run_horton.run_horton(path)
+    assert [limit for _, limit in calls] == ["512M", "512M"]
+    assert "qcp_density_operations.density_checkpoint" in calls[0][0]
+    assert Path(calls[1][0][-1]) == tmp_path / "input_script.py"
+    assert Path("moment.mom").is_file()
 
 
 def test_generated_thread_setting(tmp_path, monkeypatch):
@@ -56,18 +59,22 @@ def test_partition_thread_limit(tmp_path, monkeypatch, threads):
 
     # Inspect the numerical libraries while the partition is being calculated.
     expected = threads
-    partition = run_horton.exc_partition
+    from horton_part import MBISWPart
+    partition = MBISWPart.do_partitioning
+    observed = []
 
     def inspect_partition(*args, **kwargs):
-        assert {pool["num_threads"] for pool in threadpool_info()} == {expected}
+        observed.append({pool["num_threads"] for pool in threadpool_info()})
         return partition(*args, **kwargs)
 
-    monkeypatch.setattr(run_horton, "exc_partition", inspect_partition)
+    monkeypatch.setattr(MBISWPart, "do_partitioning", inspect_partition)
     previous = {p["filepath"]: p["num_threads"] for p in threadpool_info()}
     main("input.yaml")
 
+    assert observed and all(counts == {expected} for counts in observed)
+
     # Verify the run metadata and the calling process's restored thread limits.
-    assert yaml.safe_load(Path("results.yml").read_text())["num_threads"] == expected
+    assert yaml.safe_load(Path("store_results.yml").read_text())["settings"]["hardware_setup"]["num_threads"] == expected
     assert yaml.safe_load(Path("input.yaml").read_text())["hardware_setup"]["num_threads"] == expected
     assert unrelated.read_text() == "unrelated"
     current = {p["filepath"]: p["num_threads"] for p in threadpool_info()}

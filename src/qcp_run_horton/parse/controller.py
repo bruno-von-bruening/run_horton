@@ -122,6 +122,10 @@ class horton_wpart_controller(controller_model):
     #__example_values__={}
     def __init__(self, *args,**kwargs):
         kwargs.pop("print_basis", None)
+        # Let the shared parser retain the source directory for positional YAML paths.
+        if len(args) == 1 and isinstance(args[0], (str, Path)) and "input" not in kwargs:
+            kwargs["input"] = str(args[0])
+            args = ()
         super().__init__(*args,**kwargs)
 
         

@@ -64,12 +64,7 @@ def parser():
             supplied.pop("basis", None)
         main(execute=False, **supplied)
     else:
-        from pathlib import Path
-
-        controller_path = Path(args.inp)
-        stem = controller_path.stem.removesuffix("_controller")
-        script = args.script_name or controller_path.with_name(f"{stem}_script.py")
-        main(args.inp, execute=args.exc, script_tobegenerated=script)
+        main(args.inp, execute=args.exc, script_tobegenerated=args.script_name)
 
 
 if __name__ == "__main__":

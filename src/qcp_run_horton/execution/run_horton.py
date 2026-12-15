@@ -1,253 +1,31 @@
+"""Prepare and execute the standalone HORTON job used by both entry points."""
 from pathlib import Path
-from shutil import copyfile
-from tempfile import TemporaryDirectory
+import runpy
 
-from threadpoolctl import threadpool_limits
+from qcp_run_horton.parse.controller import horton_wpart_controller
 
-import numpy as np
-import os, sys , glob, re, json 
-
-#; sys.path.insert(1,'/home/bruno/opt/lisa_cheng_test/docs/notebooks')
-from horton_part import BasisFuncHelper, GaussianISAWPart, LinearISAWPart, MBISWPart
-import pickle 
-
-import horton_part.core.basis as horton_basis
-import yaml
-
-from .util import stamp
-
-from qcp_objects.objects.isa import Stockholder_Partitioning
-from qcp_run_horton.methods import partition_method
-from qcp_run_horton.parse.controller import SolverSettings, horton_wpart_controller
-
-from qcp_global_utils.encoding_and_conversion.encoding import nuclear_charge_to_element_symbol, element_symbol_to_nuclear_charge
-from qcp_global_utils.environment import val_call
-
-# setups
-#
-def prepare_argument_dict(mol, grid, rho, lmax=4, solver_settings=None):
-    """Prepare basic input arguments for all AIM methods."""
-    limits = solver_settings or SolverSettings()
-    kwargs = {
-        "coordinates": mol.atcoords,
-        "numbers": mol.atnums,
-        "pseudo_numbers": mol.atnums,
-        "grid": grid,
-        "moldens": rho,
-        "lmax": lmax,
-        "maxiter": limits.maxiter,
-        "threshold": limits.threshold,
-    }
-    return kwargs
-
-# Readers
-#
-#
-
-### SAVING
-def save_histories(partition, output_file=None):
-    """ Saves KLD values during iterations into file """
-    # Default name of output file
-    if type(output_file)==type(None):
-        output_file='history_entropies.dat'
-    
-    # Save history of KLD
-    history_entropies=partition.history_entropies
-    with open(output_file,'w') as wr:
-        if Path(output_file).suffix.lower() in (".yml", ".yaml"):
-            yaml.safe_dump([float(x) for x in history_entropies], wr)
-            return output_file
-        wr.write(f"# KLD values | {stamp(__file__)}\n")
-        wr.writelines( [ f"{x:.12f}\n" for x in history_entropies] )
-    return output_file
-#
-def save_solution(partition, output_file=None):
-    """Export the fitted HORTON pro-atoms through the QCP stockholder model."""
-    from .function_for_import_in_script import horton_weight_data
-
-    # Use the same native shell tables and solution writer as generated jobs.
-    data = horton_weight_data(partition)
-    model = Stockholder_Partitioning.from_horton_output(data)
-    output_file = output_file or "solution.yml"
-    model.write_solution(output_file)
-    return output_file
+from .generate_script import prepare_script
+from .postprocess import postprocess
 
 
-def print_basis(basis, format='CamCASP'):
-    """ Print the basis to an output file (in CamCASP format) """
-    # Get the important data
-    #if type(basis) in [ horton_basis.BasisFuncHelper , horton_basis.ExpBasisFuncHelper ]:
-    try:
-        exponents=basis.exponents
-    except Exception as ex:
-        raise Exception(f"Unkown type: {type(basis)}")
-    # Define atom names and check if mapping works
-    for key in exponents.keys():
-        try:
-            nuclear_charge_to_element_symbol(key)
-        except:
-            raise Exception(f"What to do with Z=\'{key}\'")\
+def _prepare_job(controller, script_name):
+    # Resolve wavefunctions relative to the YAML, including for a previously loaded model.
+    if not isinstance(controller, horton_wpart_controller):
+        controller = horton_wpart_controller(input=str(controller))
+    directory = Path(controller.directory or Path.cwd())
+    if script_name is None:
+        stem = Path(controller.filename or "horton").stem.removesuffix("_controller")
+        script_name = directory / f"{stem}_script.py"
+
+    script, checkpoint = prepare_script(controller, script_name, input_directory=directory)
+    return controller, script, checkpoint
 
 
-    # Output the exponents
-    if format=='CamCASP':
-        # Generate a file dir_name/at_ty for all atom types in the dictionary
-        dir_name='Cheng_LISA'
-        if os.path.isdir(dir_name):
-            print(f"Path {os.path.realpath(dir_name)} already existed")
-        else:
-            os.mkdir(dir_name)
-        from datetime import datetime
-        for key in exponents.keys():
-            at_ty=nuclear_charge_to_element_symbol(key)
-            file_name=os.path.join(dir_name, at_ty)
+def run_horton(controller: str | Path | horton_wpart_controller, *, script_name=None) -> Path:
+    """Run a YAML file or controller, export its results in the working directory and return its script."""
+    model, script, checkpoint = _prepare_job(controller, script_name)
 
-
-            # Get the header
-            lines=[f"! CamCASP : ISA/{file_name} : {at_ty}" ]
-            date=datetime.today().strftime('%Y-%m-%d')
-            lines.append(f"! B.V. von Bruening extracted from the L-ISA implementation, {date}")
-            lines.append('!')
-
-            # Print the s-type functions
-            lead_line=4*' '+f"1 s"
-            for exp in exponents[key]:
-                line=' '*4+f"{exp:.1f}       1.0"
-                lines+=[lead_line, line ]
-
-            # Print
-            with open(file_name, 'w') as wr:
-                wr.writelines([ l+"\n" for l in lines])
-            print(f"File written to {os.path.realpath(file_name)}")
-    elif format=='json':
-        return basis
-#
-def save_moments(wpart, output_nam=None, method=None, decimals=8):
-    nuclear_charges=wpart.numbers
-    coordinates=wpart.coordinates
-
-    thres=1.e-16
-    if any([np.abs(i%1)>1.e-16 for i in nuclear_charges]):
-        raise Exception(f"Core charges not integers (thres: {thres}): {mol.atcorenums}")
-    else:
-        nuclear_charges=[ int(i) for i in nuclear_charges ]
-
-    if type(method)==type(None):
-        raise Exception(f"Provide method for naming!")
-    if output_nam==None:
-        output_nam=f"{method}_moments.mom"
-    np.savetxt(f"{method}_charges.txt", wpart['charges'])
-    np.savetxt(f"{method}_moments.txt", wpart['cartesian_multipoles'])
-
-    from .postprocess import export_orient
-
-    # Expose the fitted site moments in the same native format as a standalone job.
-    sites = [dict(atomic_number=z, coordinates=xyz, spherical=values)
-             for z, xyz, values in zip(nuclear_charges, coordinates, wpart["pure_multipoles"], strict=True)]
-    export_orient(dict(method=method, lmax=wpart.lmax, sites=sites), output_nam, decimals)
-    return output_nam
-#
-def save_part(wpart, cntrl:horton_wpart_controller, save_objs='all'):
-    # Write the result to a file
-    method=cntrl.method
-    mom_nam=cntrl.output.moments_file
-    his_nam=cntrl.output.kld_history_file
-    sol_nam=cntrl.output.solution_file
-    #pickle.dump(wpart, open('partition_dump.pkl','wb'))
-
-
-    # Save information
-    result_di={'files':{}, 'num_threads': cntrl.hardware_setup.num_threads}
-    if isinstance(save_objs, list):
-        raise Exception()
-    elif isinstance(save_objs, str):
-        if save_objs=='all':
-            mom_file=save_moments(wpart, output_nam=mom_nam, method=method, decimals=cntrl.output.mom_file_decimals)
-            his_file=save_histories(wpart, output_file=his_nam)
-            sol_file=save_solution(wpart, output_file=sol_nam)
-            result_di['files'].update({
-                'moments':mom_file,
-                'kld_history':his_file,
-                'solution': sol_file,
-            })
-        else:
-            raise Exception()
-    else:
-        raise Exception()
-    with open('results.yml', 'w') as wr:
-        yaml.safe_dump(result_di, wr, sort_keys=False)
-
-### EXECUTION
-@val_call
-def exc_partition(mol, grid, rho, method:str, basis=None, solver=None, lmax=4, solver_settings: SolverSettings | None = None):
-    """Local LISA by solving convex optimization problem."""
-
-    kwargs=prepare_argument_dict(mol, grid, rho, lmax=lmax, solver_settings=solver_settings)
-    method = partition_method(method)
-    if method == "MBIS":
-        part = MBISWPart(**kwargs)
-    elif method == "GISA":
-        part = GaussianISAWPart(solver=solver or "quadprog", **kwargs)
-        if basis not in (None, "gbasis0"):
-            from qcp_run_horton.execution.gisa import set_gisa_basis
-            from qcp_run_horton.basis.load_basis import load_basis
-
-            set_gisa_basis(part, load_basis(basis))
-    else:  # LISA
-        if type(solver)==type(None):
-            raise Exception(f"Provide solver as option")
-        
-        from qcp_run_horton.basis.load_basis import load_basis
-        if not basis is None:
-            basis_func=load_basis(basis)
-            kwargs['basis_func']=basis_func
-        kwargs['solver']=solver
-        part = LinearISAWPart(**kwargs)
-
-    part.do_charges()
-    part.do_moments()
-    return part
-
-def run_horton(controller: horton_wpart_controller):
-    """Run one HORTON calculation using the controller's hardware settings.
-
-    With a memory cap, launch this module in a scoped child process and wait
-    for it to finish. Its entry point reads the saved controller and calls
-    _execute_horton. A child failure propagates to the caller.
-    Without a cap, call _execute_horton directly in the current process.
-    """
-
-    # A capped job runs this module as a script through its __main__ entry point.
-    limit = controller.hardware_setup.memory_limit
-    if limit is not None:
-        from qcp_global_utils.shell_processes.memory_scope import run_in_memory_scope
-
-        # Pass the current job options to the child process.
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "job.json"
-            path.write_text(controller.model_dump_json(exclude_unset=True), encoding="utf-8")
-            run_in_memory_scope([sys.executable, "-m", "qcp_run_horton.execution.run_horton", str(path)], limit)
-    else:
-        _execute_horton(controller)
-
-
-def _execute_horton(controller):
-    from .density_checkpoint import prepare_job_density, read_density_checkpoint
-    from .function_for_import_in_script import unpack_wavefunction
-
-    # A direct job needs its generated checkpoint only while it is fitting.
-    with threadpool_limits(limits=controller.hardware_setup.num_threads), TemporaryDirectory() as directory:
-        wavefunction = unpack_wavefunction(Path(controller.wfn_file), Path(directory))
-        density_directory = Path.cwd() if controller.density.keep_density else Path(directory)
-        checkpoint = prepare_job_density(controller, wavefunction, density_directory, memory_scoped=True)
-        mol, grid, rho, _ = read_density_checkpoint(checkpoint)
-
-        # Fit the partition and write its outputs under the same limits.
-        partition = exc_partition(mol, grid, rho, method=controller.method, basis=controller.basis,
-                                  solver=controller.solver, lmax=controller.lmax, solver_settings=controller.solver_settings)
-        save_part(partition, controller, save_objs='all')
-
-if __name__ == "__main__":
-    # Run the requested calculation inside the scope created by qcp_global_utils.
-    controller = horton_wpart_controller.model_validate_json(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    _execute_horton(controller)
+    # The generated script applies the configured hardware limits during partitioning.
+    runpy.run_path(str(script))
+    postprocess(model, generated_density=checkpoint)
+    return script

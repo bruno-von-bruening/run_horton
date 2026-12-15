@@ -18,7 +18,8 @@ def test_rank_five_moments(tmp_path, monkeypatch, method):
     main("input.yaml")
 
     # Check both exports and the sign reversal of odd-rank axial moments.
-    cartesian = np.loadtxt(f"{method}_moments.txt")
+    data = yaml.safe_load(Path(f"{method}_multipoles.yml").read_text())
+    cartesian = np.array([site["cartesian"] for site in data["sites"]])
     assert cartesian.shape == (2, 56)
     assert np.isfinite(cartesian).all()
     blocks = Path("moment.mom").read_text().strip().split("\n\n")[1:]

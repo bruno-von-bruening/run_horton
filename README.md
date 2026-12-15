@@ -24,6 +24,12 @@ Use `--script-name partition.py` to choose another filename. Run
 installed package versions and accepts `density_drop = None` to reproduce
 the sampling from the FCHK in memory.
 
+From Python, `from qcp_run_horton import run_horton` followed by
+`run_horton("input.yml")` runs the same job as `run_horton_wpart.py input.yml --exc`.
+Both write their results in the current working directory. Relative input paths
+and the default script location are resolved against the controller's directory.
+The Python call returns the generated script path.
+
 Running the wrapper with `--exc` automatically writes the ORIENT site moments
 to `moment.mom` and the QCP stockholder solution to `solution.yml`. Set
 `output.moments_file` and `output.solution_file` to change their names.
