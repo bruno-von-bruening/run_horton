@@ -34,6 +34,9 @@ import horton_part
 from gbasis.evals.density import evaluate_density as sample_density
 from gbasis.wrappers import from_iodata
 
+logger = logging.getLogger("qcp_run_horton")
+
+
 def report_progress(message):
     # Mirror messages through the runner's logger or print them in a standalone job.
     if logger.isEnabledFor(logging.INFO) and logger.hasHandlers():

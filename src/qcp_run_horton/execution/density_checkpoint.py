@@ -110,6 +110,10 @@ def prepare_job_density(controller, wavefunction, directory, *, memory_scoped=Fa
             recipe.write_text(yaml.safe_dump(settings.model_dump()))
             argv = [sys.executable, "-m", "qcp_density_operations.density_checkpoint",
                     "--fchk", str(wavefunction), "--grid", str(recipe), "--output", str(path)]
+            # A standalone preparation outside the wrapper has no job logs to append to.
+            from .run_logging import logger
+            if logger.handlers and not logger.propagate:
+                argv[1:1] = ["-m", "qcp_run_horton.execution.run_logging"]
             if block_size is not None:
                 argv += ["--block-size", str(block_size)]
             if threads is not None:

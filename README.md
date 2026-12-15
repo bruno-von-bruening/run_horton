@@ -96,6 +96,11 @@ A checkpoint supplied via `density.density_file` is always kept. Generating a
 script without executing it leaves its inputs available. After wrapper cleanup,
 the standalone script can regenerate the samples from the FCHK in memory.
 
+Each wrapper execution writes progress to `shell_output.out` and diagnostics to
+`shell_output.err` in the working directory while also displaying them in the
+terminal. The logs include timing for script preparation and postprocessing.
+A fresh execution starts fresh logs. Shell redirection to these filenames also works.
+
 ## Threads and memory
 
 Set `num_threads: 4` under `hardware_setup` in the controller YAML to limit
