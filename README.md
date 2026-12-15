@@ -41,7 +41,7 @@ grid:
 
 Set `num_threads: 4` under `hardware_setup` in the controller YAML to limit
 BLAS and OpenMP to four threads. Omitting this setting uses the native library
-defaults. `results.json` records the requested thread limit.
+defaults. `results.yml` records the requested thread limit.
 
 On Linux with a systemd user session, set `memory_limit: 8G` under
 `hardware_setup` in the controller YAML and run `run_horton_wpart.py input.yaml --exc`. The cap applies to
@@ -59,7 +59,7 @@ in the `.mom` file and 21 Cartesian components in `<method>_moments.txt`.
 
 Use `--method GISA` to fit Gaussian pro-atoms by quadratic programming. GISA uses
 the `quadprog` solver by default. Select `--basis gbasis0` for the built-in Gaussian
-basis or `--basis set2-11-avqz` for the bundled `set2-11-ravqz` basis.
+basis or `--basis set2-11-ravqz` for the bundled `set2-11-ravqz` basis.
 
 Use `--basis gbasis0` for HORTON-Part’s built-in GISA Gaussian basis. Omitting
 `--basis` also selects the HORTON-Part default.

@@ -1,4 +1,4 @@
-import json
+import yaml
 import os
 import runpy
 import sys
@@ -57,6 +57,6 @@ def test_lisa_basis_calculation(basis, shell_count, tmp_path, monkeypatch):
     runpy.run_path(str(script), run_name="__main__")
 
     # Verify that both fitted atoms used the requested radial expansion.
-    solution = json.loads((tmp_path / "solution.json").read_text())
+    solution = yaml.safe_load((tmp_path / "solution.yml").read_text())
     assert solution["atom_types"] == ["H", "H"]
     assert [len(site["coefficients"]) for site in solution["basis_expansions"]] == [shell_count] * 2

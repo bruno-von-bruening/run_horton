@@ -101,15 +101,16 @@ class MolecularGrid(GridParameters):
 
 class output_files(controller_model):
     moments_file: str='moment.mom'
-    solution_file: str='solution.json'
-    kld_history_file: str='kld_history.json'
+    solution_file: str='solution.yml'
+    kld_history_file: str='kld_history.yml'
     __example_values__={}
     # def check existance
 
-# from pydantic._internal._model_construction import ModelMetaclass
-# class controller_meta(ModelMetaclass):
-#     def __init__(self, *args,**kwargs):
-#         super().__init__(*args,**kwargs)
+class SolverSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    threshold: float = Field(default=1e-6, gt=0, allow_inf_nan=False, description="Partition convergence threshold.")
+    maxiter: int = Field(default=1000, gt=0, strict=True, description="Maximum partition iterations.")
+
 
 class HardwareSettings(BaseModel):
     """Hardware limits shared by the generated and direct calculation runners."""
@@ -131,7 +132,8 @@ class horton_wpart_controller(controller_model):
     grid: MolecularGrid = MolecularGrid()
     hardware_setup: HardwareSettings = Field(default_factory=HardwareSettings)
     lmax: Literal[4, 5] = 4
-    print_basis: bool=False
+    solver_settings: SolverSettings = Field(default_factory=SolverSettings)
+    density_block_size: Annotated[int, Field(strict=True, gt=0)] | None = None
     output: output_files = output_files()
     
     solver: str | None = None
@@ -153,6 +155,7 @@ class horton_wpart_controller(controller_model):
     )
     #__example_values__={}
     def __init__(self, *args,**kwargs):
+        kwargs.pop("print_basis", None)
         super().__init__(*args,**kwargs)
 
         

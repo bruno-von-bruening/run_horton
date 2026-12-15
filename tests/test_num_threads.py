@@ -67,7 +67,7 @@ def test_partition_thread_limit(tmp_path, monkeypatch, threads):
     main("input.yaml")
 
     # Verify the run metadata and the calling process's restored thread limits.
-    assert json.loads(Path("results.json").read_text())["num_threads"] == expected
+    assert yaml.safe_load(Path("results.yml").read_text())["num_threads"] == expected
     assert yaml.safe_load(Path("input.yaml").read_text())["hardware_setup"]["num_threads"] == expected
     assert unrelated.read_text() == "unrelated"
     current = {p["filepath"]: p["num_threads"] for p in threadpool_info()}

@@ -19,6 +19,7 @@ def parser():
     addar("--version", "--version-info", "--version_info", "-vinfo", action="version", version=__version__)
     addar('inp', nargs='?', help='Controller YAML file')
     addar('--example', action='store_true', help='Write horton_wpart_controller.yml in the current directory')
+    addar('--script-name', metavar='FILE', help='Filename for the standalone Python script (default: NAME_script.py for NAME.yml or NAME_controller.yml)')
     addar('--method', help=f"Partitioning method", default=None, type=str.upper, choices=PARTITION_METHODS)
     addar('--basis', help='LISA or GISA radial basis, e.g. gbasis0 (HORTON-Part default) or set2-11-ravqz', default=None)
     addar('--wfn', type=str, help=f"Wave Function file")
@@ -30,8 +31,8 @@ def parser():
         par.print_help()
         return
     args = par.parse_args()
-    if args.example and (args.inp or args.exc):
-        par.error("--example cannot be combined with an input file or --exc")
+    if args.example and (args.inp or args.script_name or args.exc):
+        par.error("--example cannot be combined with an input file, --script-name, or --exc")
 
     # Controller settings can be supplied when writing an example.
     settings = dict(method=args.method, basis=args.basis, wfn_file=args.wfn, lmax=args.lmax)
@@ -51,7 +52,12 @@ def parser():
             supplied.pop("basis", None)
         main(execute=False, **supplied)
     else:
-        main(args.inp, execute=args.exc)
+        from pathlib import Path
+
+        controller_path = Path(args.inp)
+        stem = controller_path.stem.removesuffix("_controller")
+        script = args.script_name or controller_path.with_name(f"{stem}_script.py")
+        main(args.inp, execute=args.exc, script_tobegenerated=script)
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ def test_gisa_cli(tmp_path, monkeypatch):
     script = root / "bin/run_horton_wpart.py"
     wavefunction = root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     dipoles = {}
-    for basis, shells in [("gbasis0", 4), ("set2-11-avqz", 9)]:
+    for basis, shells in [("gbasis0", 4), ("set2-11-ravqz", 9)]:
         # Keep each CLI run and its result files in a separate directory.
         directory = tmp_path / basis
         directory.mkdir()
@@ -28,7 +28,7 @@ def test_gisa_cli(tmp_path, monkeypatch):
         # Verify the basis size, default solver and one electron on each H atom.
         config = yaml.safe_load(Path("horton_wpart_controller.yml").read_text())
         assert config["solver"] == "quadprog"
-        solution = json.loads(Path("solution.json").read_text())
+        solution = yaml.safe_load(Path("solution.yml").read_text())
         populations = np.array([site["coefficients"] for site in solution["basis_expansions"]])
         assert populations.shape == (2, shells)
         np.testing.assert_allclose(populations.sum(axis=1), 1, atol=1e-4)
@@ -40,4 +40,4 @@ def test_gisa_cli(tmp_path, monkeypatch):
         dipoles[basis] = float(lines[headers[0] + 2].split()[0])
 
     # The basis effect must exceed the six-decimal precision of the moment file.
-    assert abs(dipoles["gbasis0"] - dipoles["set2-11-avqz"]) > 1e-5
+    assert abs(dipoles["gbasis0"] - dipoles["set2-11-ravqz"]) > 1e-5

@@ -7,7 +7,7 @@ from qcp_run_horton.parse.parser import read_horton_wpart_file
 from qcp_run_horton.execution.run_horton import run_horton
 @val_call
 def input_file_parser(inp_fi:file, printout=False):
-    if inp_fi.lower().endswith('.yaml'):
+    if inp_fi.lower().endswith(('.yml', '.yaml')):
         with open(inp_fi, 'r') as rd:
             content=yaml.safe_load(rd)
             dic=horton_wpart_controller(content).model_dump()
@@ -69,6 +69,7 @@ def main(
         wfn_file:file|None=None, 
         execute:bool=True,
         lmax: int | None = None,
+        script_tobegenerated: str | None = None,
 ):
     """Generate an example, prepare a standalone job, or execute the controller."""
     if inp_fi is None:
@@ -79,6 +80,11 @@ def main(
         raise ValueError("Set calculation options in the controller YAML")
 
     controller = horton_wpart_controller(str(inp_fi))
+
+    if script_tobegenerated is not None:
+        from pathlib import Path
+        from .generate_script import write_script
+        write_script(controller, script_tobegenerated, input_directory=Path(inp_fi).resolve().parent)
 
     # Dispatch the validated controller to the calculation runner.
     if execute:

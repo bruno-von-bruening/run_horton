@@ -18,13 +18,13 @@ from gbasis.wrappers import from_iodata
 from iodata import load_one
 from pydantic import FilePath
 from scipy.special import gamma # for some HORTON style equation
-import json 
+import yaml
 
 from .util import process_mp2_and_cc_file, stamp
 
 from qcp_run_horton.util.import_helper import molecular_radial_basis, radial_atomic_basis
 from qcp_run_horton.methods import partition_method
-from qcp_run_horton.parse.controller import MolecularGrid, horton_wpart_controller
+from qcp_run_horton.parse.controller import MolecularGrid, SolverSettings, horton_wpart_controller
 
 from qcp_global_utils.encoding_and_conversion.encoding import nuclear_charge_to_element_symbol, element_symbol_to_nuclear_charge, get_nshells_for_nuclear_charge
 from qcp_global_utils.environment import val_call
@@ -55,8 +55,9 @@ def prepare_grid_and_dens(
     print(f"Atomic numbers of the atom \n {mol.atnums}")
     return mol, grid, rho
 #
-def prepare_argument_dict(mol, grid, rho, lmax=4):
+def prepare_argument_dict(mol, grid, rho, lmax=4, solver_settings=None):
     """Prepare basic input arguments for all AIM methods."""
+    limits = solver_settings or SolverSettings()
     kwargs = {
         "coordinates": mol.atcoords,
         "numbers": mol.atnums,
@@ -64,8 +65,8 @@ def prepare_argument_dict(mol, grid, rho, lmax=4):
         "grid": grid,
         "moldens": rho,
         "lmax": lmax,
-        "maxiter": 1000,
-        "threshold": 1e-6,
+        "maxiter": limits.maxiter,
+        "threshold": limits.threshold,
     }
     return kwargs
 
@@ -83,6 +84,9 @@ def save_histories(partition, output_file=None):
     # Save history of KLD
     history_entropies=partition.history_entropies
     with open(output_file,'w') as wr:
+        if Path(output_file).suffix.lower() in (".yml", ".yaml"):
+            yaml.safe_dump([float(x) for x in history_entropies], wr)
+            return output_file
         wr.write(f"# KLD values | {stamp(__file__)}\n")
         wr.writelines( [ f"{x:.12f}\n" for x in history_entropies] )
     return output_file
@@ -91,7 +95,7 @@ def save_solution(partition, output_file=None):
     """ Saves shape functions """
     # Default name of output file
     if type(output_file)==type(None):
-        output_file='solution.json'
+        output_file='solution.yml'
 
     # Get the required objects
     coefficient_raw= partition.history_propars[-1]
@@ -184,7 +188,10 @@ def save_solution(partition, output_file=None):
     }
     sol=molecular_radial_basis(**dic)
     with open(output_file, 'w') as wr:
-        json.dump(sol.model_dump(), wr)
+        if Path(output_file).suffix.lower() == '.json':
+            json.dump(sol.model_dump(mode='json'), wr)
+        else:
+            yaml.safe_dump(sol.model_dump(mode='json'), wr, sort_keys=False)
     #output_file=sol.to_json(output_file=output_file)
     return output_file
 #
@@ -310,15 +317,15 @@ def save_part(wpart, cntrl:horton_wpart_controller, save_objs='all'):
             raise Exception()
     else:
         raise Exception()
-    with open('results.json', 'w') as wr:
-        json.dump(result_di, wr)
+    with open('results.yml', 'w') as wr:
+        yaml.safe_dump(result_di, wr, sort_keys=False)
 
 ### EXECUTION
 @val_call
-def exc_partition(mol, grid, rho, method:str, basis=None, solver=None, lmax=4):
+def exc_partition(mol, grid, rho, method:str, basis=None, solver=None, lmax=4, solver_settings: SolverSettings | None = None):
     """Local LISA by solving convex optimization problem."""
 
-    kwargs=prepare_argument_dict(mol, grid, rho, lmax=lmax)
+    kwargs=prepare_argument_dict(mol, grid, rho, lmax=lmax, solver_settings=solver_settings)
     method = partition_method(method)
     if method == "MBIS":
         part = MBISWPart(**kwargs)
@@ -378,7 +385,7 @@ def _execute_horton(controller):
 
         # Fit the partition and write its outputs under the same limits.
         partition = exc_partition(mol, grid, rho, method=controller.method, basis=controller.basis,
-                                  solver=controller.solver, lmax=controller.lmax)
+                                  solver=controller.solver, lmax=controller.lmax, solver_settings=controller.solver_settings)
         save_part(partition, controller, save_objs='all')
 
 if __name__ == "__main__":

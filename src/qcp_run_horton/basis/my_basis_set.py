@@ -27,7 +27,7 @@ class basis_set(basis_set_data):
             elif format in ['json']:
                 dump_function=json.dump
             else: raise Exception(f"Provided value for key cannot be interpreted: format=\'{format}\'")
-            file=file+'.'+format
+            file += '.yml' if format == 'yaml' else '.' + format
 
             with open(file, 'w') as wr:
                 dump_function(data,wr)

@@ -57,3 +57,15 @@ solution.json
 
 # Generated controller example
 horton_wpart_controller.yml
+
+# Standalone jobs and raw partition results
+*_script.py
+!src/**/*_script.py
+!test_*_script.py
+*.py.inputs/
+kld_history.yml
+results.yml
+store_results.yml
+*_multipoles.yml
+*_weights.yml
+!tests/fixtures/**/*.yml
