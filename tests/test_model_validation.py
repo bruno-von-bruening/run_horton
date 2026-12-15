@@ -7,7 +7,7 @@ from qcp_run_horton.parse.controller import horton_wpart_controller
 
 @pytest.mark.parametrize("density", [
     {"wave_function": "molecule.fchk", "keep_densitty": True},
-    {"wave_function": {"wfn_file": "molecule.fchk", "formatt": "fchk"}},
+    {"density": {"wave_function": {"wfn_file": "molecule.fchk", "formatt": "fchk"}}},
 ])
 def test_density_options_reject_typos(density):
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):

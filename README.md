@@ -24,6 +24,12 @@ Use `--script-name partition.py` to choose another filename. Run
 installed package versions and accepts `density_drop = None` to reproduce
 the sampling from the FCHK in memory.
 
+Global LISA tags such as `global-cvxopt` and `global-sc` select HORTON-Part's
+implementations. Tags such as `global-cvxopt_custom` and `global-sc_custom`
+select the runner's implementations. Generated scripts for custom solvers
+import their implementation from the installed `qcp_run_horton` package.
+Use the package version listed in the generated script header.
+
 From Python, `from qcp_run_horton import run_horton` followed by
 `run_horton("input.yml")` runs the same job as `run_horton_wpart.py input.yml --exc`.
 Both write their results in the current working directory. Relative input paths

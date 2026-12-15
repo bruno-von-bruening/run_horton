@@ -29,7 +29,7 @@ def test_reference_moments(method, tmp_path, monkeypatch):
     tests = Path(__file__).resolve().parent
     settings = dict(
         method=method,
-        wfn_file=str(tests / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"),
+        density={"wave_function": {"wfn_file": str(tests / "example_files/pbe0_aug-cc-pVDZ_h2.fchk")}},
         grid=dict(
             radial=dict(scheme="exponential", points=200, rmin=0.0005, rmax=20.0),
             angular=dict(scheme="pruned", preset="ultrafine"),

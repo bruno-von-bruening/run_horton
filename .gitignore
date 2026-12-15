@@ -9,6 +9,7 @@ dist/
 /set2_11_avqz/
 **.egg-info/
 tests/basic_tests/*
+!tests/basic_tests/test_global_cvxopt.py
 !tests/basic_tests/*/*.sh
 tests/open-shell/*
 
@@ -64,9 +65,11 @@ horton_wpart_controller.yml
 !test_*_script.py
 *.py.inputs/
 kld_history.yml
+*.weights.bin
 results.yml
 store_results.yml
 *_multipoles.yml
+*_Hortons_atomic_grid_evaluation.yml
 *_weights.yml
 !tests/fixtures/**/*.yml
 
@@ -88,5 +91,6 @@ tmp.density-*.partial
 # QCP partition exports
 moment.mom
 solution.yml
+own_eval_mom.yml
 !tests/fixtures/**/*.mom
 !tests/fixtures/**/*.yml

@@ -61,7 +61,6 @@ def postprocess(controller, manifest_file=None, *, generated_density=None):
     manifest_yaml.width = 2**31 - 1
     manifest = manifest_yaml.load(manifest_path)
 
-    # Use the fitted stockholder weights to partition the real molecular density.
     files = manifest["files"]
     stockholder = Stockholder_Partitioning.from_horton_output(files["weights"])
     distribution = aim_distribution(stockholder, manifest)

@@ -3,14 +3,47 @@ import os
 import runpy
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
+import horton_part
+import numpy as np
 import pytest
 
 from qcp_run_horton.basis.load_basis import load_basis
 from qcp_run_horton.basis.load_camcasp_basis import load_camcasp_basis
+from qcp_run_horton.execution.function_for_import_in_script import cvxopt_rescaled
 
 
 BASIS_NAME = "set2-11-ravqz"
+
+
+def test_rescaled_cvxopt_start(monkeypatch):
+    # Use unequal populations so a uniform restart would give a different vector.
+    previous = np.array([0.25, 0.75])
+    rho = np.array([0.75, 0.25])
+    weights = np.array([2.0, 4.0])
+    basis = np.eye(2)
+    points = np.array([1.0, 2.0])
+    solver = Mock(return_value=np.array([0.5, 2.0]))
+    monkeypatch.setattr(horton_part, "solver_cvxopt", solver)
+
+    # HORTON receives the population-conserving starting vector and its usual fit options.
+    fitted = cvxopt_rescaled(basis, rho, previous, points, weights, 1e-8, None, density_cutoff=1e-15)
+    args, options = solver.call_args
+    np.testing.assert_allclose(args[2], [0.625, 1.875])
+    np.testing.assert_array_equal(previous, [0.25, 0.75])
+    assert args[0] is basis and args[1] is rho and args[3] is points and args[4] is weights
+    assert args[5:] == (1e-8, None) and options == {"density_cutoff": 1e-15}
+    assert fitted is solver.return_value
+
+
+@pytest.mark.parametrize("result", [None, np.array([np.nan])])
+def test_rescaled_cvxopt_failed_fit(monkeypatch, result):
+    # A failed inner fit must stop before HORTON updates the pro-atom densities.
+    monkeypatch.setattr(horton_part, "solver_cvxopt", Mock(return_value=result))
+    vector = np.ones(1)
+    with pytest.raises(RuntimeError, match="assigned atomic population"):
+        cvxopt_rescaled(np.eye(1), vector, vector, vector, vector, 1e-8, None)
 
 
 def test_load_bundled_basis(monkeypatch):
@@ -56,7 +89,9 @@ def test_lisa_basis_calculation(basis, shell_count, tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", [str(script), "horton_wpart_controller.yml", "--exc"])
     runpy.run_path(str(script), run_name="__main__")
 
-    # Verify that both fitted atoms used the requested radial expansion.
+    # Verify the default solver and the requested radial expansion for both atoms.
+    manifest = yaml.safe_load((tmp_path / "store_results.yml").read_text())
+    assert manifest["settings"]["solver"] == "cvxopt"
     solution = yaml.safe_load((tmp_path / "solution.yml").read_text())
     assert solution["atom_types"] == ["H", "H"]
     assert [len(site["final_coefficients"]) for site in solution["basis_expansions"]] == [shell_count] * 2

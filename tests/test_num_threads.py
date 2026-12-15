@@ -20,7 +20,7 @@ def test_job_memory_scope(tmp_path, monkeypatch):
     wfn = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     monkeypatch.chdir(tmp_path)
     path = tmp_path / "input.yaml"
-    path.write_text(yaml.safe_dump(dict(method="MBIS", wfn_file=str(wfn),
+    path.write_text(yaml.safe_dump(dict(method="MBIS", density={"wave_function": {"wfn_file": str(wfn)}},
                                         hardware_setup={"memory_limit": "512m"})))
     calls = []
 
@@ -51,7 +51,7 @@ def test_partition_thread_limit(tmp_path, monkeypatch, threads):
     # Run a small MBIS job with the configured number of threads.
     wfn = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     grid = {"radial": {"scheme": "exponential", "points": 80}, "angular": {"scheme": "fixed", "points": 110}}
-    config = dict(method="MBIS", wfn_file=str(wfn), hardware_setup={"num_threads": threads}, grid=grid)
+    config = dict(method="MBIS", density={"wave_function": {"wfn_file": str(wfn)}}, hardware_setup={"num_threads": threads}, grid=grid)
     monkeypatch.chdir(tmp_path)
     Path("input.yaml").write_text(yaml.safe_dump(config))
     unrelated = Path("tmp.other-job")
@@ -85,12 +85,12 @@ def test_partition_thread_limit(tmp_path, monkeypatch, threads):
 def test_invalid_thread_limit(invalid):
     # Only positive integer limits can be passed to the runtime libraries.
     with pytest.raises(ValidationError, match="num_threads"):
-        horton_wpart_controller(method="MBIS", wfn_file="example.fchk", hardware_setup={"num_threads": invalid})
+        horton_wpart_controller(method="MBIS", density={"wave_function": {"wfn_file": "example.fchk"}}, hardware_setup={"num_threads": invalid})
 
 
 def test_top_level_thread_limit_is_rejected():
     # Require the hardware section even for an otherwise valid thread count.
     with pytest.raises(ValidationError) as error:
-        horton_wpart_controller(method="MBIS", wfn_file="example.fchk", num_threads=2)
+        horton_wpart_controller(method="MBIS", density={"wave_function": {"wfn_file": "example.fchk"}}, num_threads=2)
     assert any(issue["loc"] == ("num_threads",) and issue["type"] == "extra_forbidden"
                for issue in error.value.errors())

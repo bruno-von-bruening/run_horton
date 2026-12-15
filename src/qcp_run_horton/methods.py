@@ -1,6 +1,17 @@
 """Partitioning methods supported by the controller and calculation scripts."""
 
-PARTITION_METHODS = ("MBIS", "LISA", "GISA")
+PARTITION_METHODS = ("MBIS", "LISA", "GISA", "ISA")
+DEFAULT_LISA_SOLVER = "cvxopt"
+# Tags without a suffix dispatch directly to HORTON-Part.
+HORTON_GLOBAL_SOLVERS = {
+    f"global-{name}": name for name in ("cvxopt", "sc", "diis", "quasi-newton", "m-newton")
+}
+CUSTOM_GLOBAL_SOLVERS = {
+    **{f"{tag}_custom": name for tag, name in HORTON_GLOBAL_SOLVERS.items()},
+    "global-sc-cvxopt_custom": "sc-cvxopt",
+    "global-m-newton-positive_custom": "m-newton-positive",
+}
+GLOBAL_LISA_SOLVERS = {**HORTON_GLOBAL_SOLVERS, **CUSTOM_GLOBAL_SOLVERS}
 
 
 def partition_method(value: str) -> str:

@@ -27,7 +27,7 @@ def test_lisa_density_batches(tmp_path, monkeypatch, capsys):
     for block in (None, 257):
         directory = tmp_path / str(block)
         directory.mkdir()
-        job = horton_wpart_controller(method="LISA", basis="gbasis0", wfn_file=str(wave), grid=grid,
+        job = horton_wpart_controller(method="LISA", basis="gbasis0", density={"wave_function": {"wfn_file": str(wave)}}, grid=grid,
                                       kernel_settings={"density_block_size": block}, hardware_setup={"num_threads": 1})
         script = write_script(job, directory / "partition.py")
         with np.load(next(directory.rglob("*.npz")), allow_pickle=False) as archive:
@@ -65,7 +65,7 @@ def test_memory_scoped_checkpoint_uses_job_limits(tmp_path, monkeypatch):
 
     # Run the real provider CLI at the memory-scope boundary without requiring systemd.
     wave = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
-    job = horton_wpart_controller(method="LISA", wfn_file=str(wave), kernel_settings={"density_block_size": 257},
+    job = horton_wpart_controller(method="LISA", density={"wave_function": {"wfn_file": str(wave)}}, kernel_settings={"density_block_size": 257},
                                   grid={"radial": {"scheme": "becke", "points": 20},
                                         "angular": {"scheme": "fixed", "points": 50}},
                                   hardware_setup={"num_threads": 2, "memory_limit": "1G"})
@@ -92,7 +92,7 @@ def test_kernel_settings_round_trip():
     from pydantic import ValidationError
 
     # Only the nested, positive integer option is accepted and round-tripped.
-    base = dict(method="LISA", wfn_file="hydrogen.fchk")
+    base = dict(method="LISA", density={"wave_function": {"wfn_file": "hydrogen.fchk"}})
     job = horton_wpart_controller(**base, kernel_settings={"density_block_size": 257})
     saved = job.model_dump()
     assert saved["kernel_settings"]["density_block_size"] == 257

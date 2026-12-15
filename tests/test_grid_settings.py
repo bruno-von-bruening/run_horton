@@ -21,7 +21,7 @@ def test_generated_grid_defaults(tmp_path, monkeypatch):
     assert {"ang_grid", "rad_grid_dens"}.isdisjoint(settings)
 
     # Selecting Becke in the controller resolves the shared radial defaults.
-    controller = horton_wpart_controller(method="MBIS", wfn_file="example.fchk", grid={"radial": {"scheme": "becke"}})
+    controller = horton_wpart_controller(method="MBIS", density={"wave_function": {"wfn_file": "example.fchk"}}, grid={"radial": {"scheme": "becke"}})
     assert controller.grid.radial == BeckeRadial()
 
 
@@ -30,7 +30,7 @@ def test_nested_grid_from_yaml(tmp_path, monkeypatch, capsys):
     wfn = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     grid = {"radial": {"scheme": "becke", "points": 100}, "angular": {"scheme": "fixed", "points": 302}}
     monkeypatch.chdir(tmp_path)
-    Path("input.yaml").write_text(yaml.safe_dump(dict(method="MBIS", wfn_file=str(wfn), grid=grid)))
+    Path("input.yaml").write_text(yaml.safe_dump(dict(method="MBIS", density={"wave_function": {"wfn_file": str(wfn)}}, grid=grid)))
     main("input.yaml")
     assert "Grid size of molecular grid: 60400" in capsys.readouterr().out
 
@@ -39,7 +39,7 @@ def test_nested_grid_from_yaml(tmp_path, monkeypatch, capsys):
 def test_removed_grid_fields(key):
     # Reject obsolete top-level keys when reading the controller.
     with pytest.raises(ValidationError, match=key):
-        horton_wpart_controller(method="MBIS", wfn_file="example.fchk", **{key: 100})
+        horton_wpart_controller(method="MBIS", density={"wave_function": {"wfn_file": "example.fchk"}}, **{key: 100})
 
 
 @pytest.mark.parametrize("angular", [{"scheme": "fixed", "points": 300}, {"scheme": "pruned", "preset": "unknown"}])
@@ -57,8 +57,8 @@ def test_horton_uses_shared_grid_and_digest():
         angular=dict(scheme="pruned", preset="fine", max_points=110),
         rotate=37, becke_order=3, becke_radii={1: 0.8},
     )
-    controller = horton_wpart_controller(method="MBIS", wfn_file="input.fchk", grid=shared.model_dump())
-    assert horton_wpart_controller(method="MBIS", wfn_file="input.fchk", grid=shared).grid is shared
+    controller = horton_wpart_controller(method="MBIS", density={"wave_function": {"wfn_file": "input.fchk"}}, grid=shared.model_dump())
+    assert horton_wpart_controller(method="MBIS", density={"wave_function": {"wfn_file": "input.fchk"}}, grid=shared).grid is shared
     actual = controller.grid.build(mol)
 
     # Compare every ordered point and weight, including the element-specific Becke weights.

@@ -1,10 +1,18 @@
+
 from . import *
-from qcp_run_horton.methods import partition_method
+from qcp_run_horton.methods import DEFAULT_LISA_SOLVER, partition_method
 from qcp_run_horton.parse.controller import horton_wpart_controller
 
 from qcp_run_horton.parse.parser import read_horton_wpart_file
 
-from qcp_run_horton.execution.run_horton import _prepare_job, run_horton
+from pathlib import Path
+
+from .run_horton import _prepare_job, run_horton
+from .function_for_import_in_script import timed_section
+
+
+
+
 @val_call
 def input_file_parser(inp_fi:file, printout=False):
     if inp_fi.lower().endswith(('.yml', '.yaml')):
@@ -25,6 +33,10 @@ def input_file_parser(inp_fi:file, printout=False):
 def setup_partitioning(inp_dic):
     """ Setup calculation, generate supplementary tags and objects """
     method=partition_method(inp_dic['METHOD'])
+    if method == "ISA":
+        # Plain ISA constructs its pro-atoms on radial grids.
+        return {"solver": None, "basis": None, "method": method}
+
     basis_type=inp_dic['BASIS']
     if method in ['LISA']:
         ### Setup
@@ -35,7 +47,7 @@ def setup_partitioning(inp_dic):
             basis=load_basis(basis_tag=basis_type)
         else:
             raise Exception(f"Invalid type for basis: {type(basis_type)}\n{basis_type}")
-        solver='sc'
+        solver=DEFAULT_LISA_SOLVER
     elif method == "MBIS":
         solver='MBIS'
         basis=None
@@ -49,16 +61,23 @@ def setup_partitioning(inp_dic):
     print(f"Using basis of type: {basis_key}")
     return {'solver':solver, 'basis':basis, 'method':method}
 
-def write_example_file(*, method=None, basis=None, wfn_file=None, lmax=None):
-    """Write the editable YAML controller and return its filename."""
-    options = {"method": method or "LISA"}
+
+
+def write_example_file(*, method=None, basis=None, wfn_file=None, **overrides):
+    """Write an editable controller YAML and return its path."""
+    # Let the controller supply defaults for settings the caller omitted.
+    if method is not None:
+        overrides["method"] = method
     if basis is not None:
-        options["basis"] = basis
-    if lmax is not None:
-        options["lmax"] = lmax
-    options["density"] = {"wave_function": {"wfn_file": wfn_file or "input.fchk"}}
-    controller = horton_wpart_controller(**horton_wpart_controller.example(**options))
-    return controller.write_example("horton_wpart_controller.yml")
+        overrides["basis"] = basis
+    if wfn_file is not None:
+        overrides["density"] = {"wave_function": {"wfn_file": wfn_file}}
+
+    # Validate and write the example before reporting its location.
+    with timed_section("Writing example input"):
+        path = horton_wpart_controller.write_example(**overrides)
+    print(f"Wrote input file to {path}")
+    return path
 
 
 def main(
@@ -69,14 +88,21 @@ def main(
         execute:bool=True,
         lmax: int | None = None,
         script_tobegenerated: str | None = None,
+        density_block_size: int | None = None,
 ):
-    """Generate an example, prepare a standalone job, or execute the controller."""
+    """Prepare the input and log calculations in their working directory."""
+    # Only a new example takes settings from the caller.
+    settings = dict(method=method, basis=basis, wfn_file=wfn_file, lmax=lmax)
+    if density_block_size is not None:
+        settings["kernel_settings"] = {"density_block_size": density_block_size}
+    supplied = {key: value for key, value in settings.items() if value is not None}
+    if inp_fi is not None and supplied:
+        raise ValueError(f"Set {', '.join(supplied)} in the controller YAML")
+
     if inp_fi is None:
-        inp_fi = write_example_file(method=method, basis=basis, wfn_file=wfn_file, lmax=lmax)
-        if not execute:
-            return inp_fi
-    elif any(value is not None for value in (method, basis, wfn_file, lmax)):
-        raise ValueError("Set calculation options in the controller YAML")
+        inp_fi = write_example_file(**supplied)
+        if not execute and not script_tobegenerated:
+            return None
 
     if execute:
         return run_horton(inp_fi, script_name=script_tobegenerated)

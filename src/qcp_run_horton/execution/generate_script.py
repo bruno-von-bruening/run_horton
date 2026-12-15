@@ -9,20 +9,18 @@ from textwrap import dedent, indent
 
 import numpy as np
 import yaml
-from hashlib import sha256
-from qcp_run_horton import __version__
-
 from qcp_density_operations import grid_settings as shared_grid
-from .density_checkpoint import prepare_job_density
+
 from .portable_grid import grid_construction
 
 from ..util import generated_file_header
 from .gisa import set_gisa_basis
-from ..methods import partition_method
-from . import function_for_import_in_script
+from ..methods import CUSTOM_GLOBAL_SOLVERS, HORTON_GLOBAL_SOLVERS, GLOBAL_LISA_SOLVERS, partition_method
+from . import density_checkpoint, function_for_import_in_script, stockholder
 from .function_for_import_in_script import (
-    _sample_density, load_wavefunction, make_pro_atom_basis, partition_workflow, report_electron_count,
-    report_progress, unpack_wavefunction,
+    cvxopt_rescaled, _sample_density, isa_radial_data, load_wavefunction, make_pro_atom_basis,
+    partition_workflow, report_electron_count, report_progress,
+    unpack_wavefunction, warn_radial_density_tails,
 )
 
 
@@ -40,13 +38,13 @@ def format_setting(value):
     return "{\n" + indent("\n".join(entries), "    ") + "\n}"
 
 
-def write_script(controller, filename, *, config_metadata=None, input_directory=None):
+def write_script(controller, filename, *, config_metadata=None, input_directory=None, grid_explicit=None):
     """Write a standalone job and leave its inputs available for later execution."""
-    path, _ = prepare_script(controller, filename, config_metadata=config_metadata, input_directory=input_directory)
+    path, _ = prepare_script(controller, filename, config_metadata=config_metadata, input_directory=input_directory, grid_explicit=grid_explicit)
     return path
 
 
-def prepare_script(controller, filename, *, config_metadata=None, input_directory=None):
+def prepare_script(controller, filename, *, config_metadata=None, input_directory=None, grid_explicit=None):
     """Return the standalone file and the checkpoint prepared by its wrapper."""
     # Embed ordinary Python values, including integer element keys.
     settings = controller.model_dump(exclude={"output"}, mode="python")
@@ -63,16 +61,28 @@ def prepare_script(controller, filename, *, config_metadata=None, input_director
     original = (directory / wave_function["wfn_file"]).resolve(strict=True)
     prepared = unpack_wavefunction(original, path.resolve().parent / f"{path.name}.inputs")
     wave_function["wfn_file"] = str(prepared if prepared == original else prepared.relative_to(path.resolve().parent))
-    if options["density_file"]:
-        controller = controller.model_copy(deep=True)
-        controller.density.density_file = str(directory / options["density_file"])
-    options["density_file"] = str(prepare_job_density(controller, prepared, path.resolve().parent / f"{path.name}.inputs"))
+    if options["density_file"] is not None:
+        from qcp_density_operations.density_eval.grid_cache import file_digest
+
+        checkpoint = (directory / options["density_file"]).resolve(strict=True)
+        explicit = "grid" in controller.model_fields_set if grid_explicit is None else grid_explicit
+        density_checkpoint.read_density_checkpoint(checkpoint, file_digest(prepared),
+                                                   controller.grid.model_dump() if explicit else None)
+        options["density_file"] = str(checkpoint)
+    else:
+        options["density_file"] = str(density_checkpoint.prepare_job_density(controller, prepared, path.resolve().parent / f"{path.name}.inputs"))
+    if grid_explicit is None:
+        grid_explicit = "grid" in controller.model_fields_set
     method = partition_method(settings["method"])
     if method in ("LISA", "GISA") and controller.basis not in (None, "gbasis0"):
         from qcp_run_horton.basis.load_basis import load_basis
 
         # Include one set of primitive parameters per element in the wavefunction.
-        numbers = load_wavefunction(prepared).atnums
+        if options["density_file"]:
+            with np.load(options["density_file"], allow_pickle=False) as archive:
+                numbers = archive["atnums"]
+        else:
+            numbers = load_wavefunction(prepared).atnums
         elements = sorted(set(map(int, numbers)))
         basis = load_basis(controller.basis)
         missing = set(elements).difference(basis.orders.keys() & basis.exponents.keys() & basis.initials.keys())
@@ -99,9 +109,8 @@ def prepare_script(controller, filename, *, config_metadata=None, input_director
 
     # Render only the code reached by this calculation.
     if config_metadata is None:
-        config_metadata = dict(hash_of_config_file=sha256(controller.model_dump_json().encode()).hexdigest(),
-                               qcp_run_horton_version=__version__)
-    sections = job_sections(path, method, controller.grid, options, settings,
+        config_metadata = controller.results_metadata()
+    sections = job_sections(path, method, controller.grid, options, settings, grid_explicit,
                             output_files, config_metadata, generated_density=not controller.density.density_file)
 
     path.write_text("\n\n".join(sections) + "\n")
@@ -116,8 +125,19 @@ def partition_setup(method, settings):
     options = ["coordinates=mol.atcoords", "numbers=mol.atnums", "pseudo_numbers=mol.atnums",
                "grid=sampled.grid", "moldens=sampled.density", 'lmax=part_settings["lmax"]',
                'maxiter=part_settings["solver_settings"]["maxiter"]', 'threshold=part_settings["solver_settings"]["threshold"]']
-    selected = {"LISA": "horton_part.LinearISAWPart", "GISA": "horton_part.GaussianISAWPart",
-                "MBIS": "horton_part.MBISWPart"}[method]
+    classes = {"ISA": "horton_part.ISAWPart", "MBIS": "CheckedMBISWPart",
+               "GISA": "CheckedGaussianISAWPart", "LISA": "horton_part.LinearISAWPart"}
+    selected = classes[method]
+    if method != "ISA":
+        helpers.append(getsource(function_for_import_in_script.warn_radial_density))
+    if method in ("GISA", "MBIS"):
+        helpers.append(getsource(stockholder.primitive_envelope))
+        mixin = getsource(stockholder.StockholderTailCheck)
+        if method != "MBIS":
+            start = mixin.index("        # Use the actual")
+            end = mixin.index("        # HORTON keeps", start)
+            mixin = mixin[:start] + "        number = self.numbers[atom]\n        basis = self.bs_helper\n\n" + mixin[end:]
+        helpers.append(mixin)
 
     # Use the Gaussian basis directly, or expand the selected custom basis.
     if method in ("GISA", "LISA"):
@@ -131,8 +151,27 @@ def partition_setup(method, settings):
                       '                    horton_part.utils.DENSITY_CUTOFF)', ''])
         if method == "LISA":
             options.append("basis_func=basis")
-        helpers.append(getsource(function_for_import_in_script.warn_radial_density))
-        options.append('solver=part_settings["solver"]')
+        if solver == "cvxopt-rescaled":
+            options.append("solver=cvxopt_rescaled")
+        elif solver in HORTON_GLOBAL_SOLVERS:
+            selected = "horton_part.GlobalLinearISAWPart"
+            options.append(f"solver={HORTON_GLOBAL_SOLVERS[solver]!r}")
+        else:
+            options.append('solver=part_settings["solver"]')
+
+    # Load runner-specific optimizers from the installed package.
+    if solver in CUSTOM_GLOBAL_SOLVERS:
+        selected = "make_lisa_partition"
+        options.extend(['solver_block_size=part_settings["kernel_settings"]["solver_block_size"]',
+                        'solver_tile_size=part_settings["kernel_settings"]["solver_tile_size"]',
+                        'solver_workers=part_settings["hardware_setup"]["num_threads"] or 1',
+                        'overlap_screening_cutoff=part_settings["overlap_screening_cutoff"]',
+                        'sc_warmup=part_settings.get("sc_warmup")',
+                        'kld_history_file=output_files["kld_history"]'])
+    elif method in ("GISA", "MBIS"):
+        base = getattr(stockholder, selected).__bases__[1].__name__
+        helpers[helpers.index(mixin)] = mixin.replace(
+            "class StockholderTailCheck:", f"class {selected}(horton_part.{base}):")
 
     # Keep wrapper logging when this job is run through run_horton_wpart.
     options.append("logger=logger if logger.handlers else None")
@@ -140,6 +179,9 @@ def partition_setup(method, settings):
     if method == "GISA":
         helpers.append(getsource(set_gisa_basis))
         lines.append("set_gisa_basis(partition, basis)")
+    if method == "MBIS":
+        helpers.append(getsource(warn_radial_density_tails))
+        lines.append("warn_radial_density_tails(partition, sampled.grid.points, sampled.density)")
     return helpers, "\n".join(lines)
 
 
@@ -152,23 +194,35 @@ def result_helpers(method, settings):
              '    with timer.time("Computing atomic charges and moments"):',
              '        partition.do_charges()',
              '        partition.do_moments()',
-             '',
+             '', 
              '    with timer.time("Writing partition outputs"):',
              '        write_distributed_multipoles(partition, part_settings["method"], result_files["multipoles"])']
-    weights = getsource(runtime.horton_weight_data)
-    columns = ("populations, exponents = fitted.reshape(-1, 2).T\n        orders = np.ones_like(exponents)"
-               if method == "MBIS" else "orders, exponents = partition.bs_helper.orders[number], partition.bs_helper.exponents[number]\n        populations = fitted")
-    weights = weights.replace("orders, exponents, populations = fitted_shells(partition, number, fitted)", columns)
-    if method == "MBIS":
-        initial = "horton_part.get_initial_mbis_propars(partition.numbers[i])[::2]"
+    if method == "ISA":
+        helpers.append(getsource(isa_radial_data))
+        lines.append('        pathlib.Path(result_files["weights"]).write_text(yaml.safe_dump(isa_radial_data(partition), sort_keys=False))')
     else:
-        initial = "partition.initial_propars_modified[slice(*partition._ranges[i:i + 2])]"
-    converged = 'bool(partition["change"] < partition._threshold)'
-    helpers.append(weights.replace("initial_coefficients(partition, i)", initial + ".tolist()")
-                          .replace("partition_converged(partition)", converged))
-    lines.append('        pathlib.Path(result_files["weights"]).write_text(yaml.safe_dump(horton_weight_data(partition), sort_keys=False))')
+        weights = getsource(runtime.horton_weight_data)
+        columns = ("populations, exponents = fitted.reshape(-1, 2).T\n        orders = np.ones_like(exponents)"
+                   if method == "MBIS" else "orders, exponents = partition.bs_helper.orders[number], partition.bs_helper.exponents[number]\n        populations = fitted")
+        weights = weights.replace("orders, exponents, populations = fitted_shells(partition, number, fitted)", columns)
+        if method == "MBIS":
+            initial = "horton_part.get_initial_mbis_propars(partition.numbers[i])[::2]"
+        else:
+            initial = "partition.initial_propars_modified[slice(*partition._ranges[i:i + 2])]"
+        converged = ('"niter" in partition.cache' if settings["solver"] in GLOBAL_LISA_SOLVERS
+                     else 'bool(partition["change"] < partition._threshold)')
+        helpers.append(weights.replace("initial_coefficients(partition, i)", initial + ".tolist()")
+                              .replace("partition_converged(partition)", converged))
+        lines.append('        pathlib.Path(result_files["weights"]).write_text(yaml.safe_dump(horton_weight_data(partition), sort_keys=False))')
 
-    lines.append('        with open(result_files["kld_history"], "w") as stream:\n            yaml.safe_dump([float(value) for value in partition.history_entropies], stream)')
+    # Only the live CVXOPT histories can already have a weights file on disk.
+    save_history = 'pathlib.Path(result_files["kld_history"]).write_text(yaml.safe_dump([float(x) for x in partition.history_entropies]))'
+    if method == "LISA" and settings["solver"] in ("global-cvxopt_custom", "global-sc-cvxopt_custom"):
+        lines.extend(['        history = getattr(partition, "live_kld_history", None)',
+                      '        if history is None:', '            ' + save_history, '        else:',
+                      '            result_files["iteration_weights"] = str(history.weights_path)'])
+    else:
+        lines.append('        ' + save_history)
 
     # Write the manifest after the timer has recorded the output stage.
     lines.extend(['', '    settings = ruamel.yaml.comments.CommentedMap(part_settings, grid=grid_settings, density=sources, reproducibility=reproducibility_settings)'])
@@ -177,30 +231,46 @@ def result_helpers(method, settings):
         lines.append('    settings["custom_basis_data"] = inline_basis_lists(settings["custom_basis_data"])')
     lines.extend(['    results = dict(settings=settings, files=result_files, timings=timer.timings,',
                   '                   resource_usage=timer.resource_usage())',
-                   '    for key in ("hash_of_config_file", "qcp_run_horton_version"):',
+                   '    for key in ("hash_of_config_file", "qcp_run_horton_version", "grid_config_sha256"):',
                   '        results[key] = reproducibility_settings[key]',
                   '    write_results_manifest(result_files["store_results"], results)'])
     return [*helpers, "\n".join(lines)]
 
 
-def job_sections(path, method, model, options, settings, output_files, config_metadata, *, generated_density):
+def job_sections(path, method, model, options, settings, grid_explicit, output_files, config_metadata, *, generated_density):
     # Keep the editable inputs and the job workflow ahead of implementation details.
     memory = settings["hardware_setup"]["memory_limit"]
     packages = ["horton-part", "numpy", "qc-grid", "qc-iodata", "ruamel.yaml", "PyYAML", "threadpoolctl"]
     packages.append("qc-gbasis")
+    solver = settings["solver"]
+    custom = solver in CUSTOM_GLOBAL_SOLVERS or solver == "cvxopt-rescaled"
+    runtime_note = ""
+    if custom:
+        packages.append("qcp_run_horton")
+        runtime_note = f"# {solver} requires the installed qcp_run_horton solver implementation.\n"
     if memory:
         packages.append("qcp_global_utils")
     requirements = " ".join(f"{name}=={version(name)}" for name in packages)
     sections = [f"{generated_file_header(path)}\n# Runs on horton-part {version('horton-part')}\n"
-                f"# Third-party packages: python -m pip install {requirements}\n"
+                f"{runtime_note}# Third-party packages: python -m pip install {requirements}\n"
                 f"# Usage: python {path.name}"]
+    # Show only controls that apply to this method. Preserve the validated controller in results.
+    hidden = set()
+    if settings["solver"] not in GLOBAL_LISA_SOLVERS:
+        hidden.update(("overlap_screening_cutoff", "sc_warmup"))
+    if method in ("MBIS", "ISA"):
+        hidden.update(("basis", "solver"))
+    active = {key: value for key, value in settings.items() if key not in hidden}
+    if settings["solver"] not in GLOBAL_LISA_SOLVERS:
+        active["kernel_settings"] = {"density_block_size": settings["kernel_settings"]["density_block_size"]}
     # Read the verified grid settings and copy the digests already verified by the wrapper.
     with np.load(options["density_file"], allow_pickle=False) as archive:
         stored = yaml.safe_load(archive["provenance_yaml"].item())
         archived = shared_grid.MolecularGridSettings.model_validate(stored["grid"])
         checkpoint_hashes = {key: str(archive[key].item())
                              for key in ("fchk_sha256", "grid_sha256", "grid_config_sha256")}
-    model = archived
+    if not grid_explicit:
+        model = archived
 
     # Keep a wrapper-prepared checkpoint portable alongside its script.
     checkpoint = Path(options["density_file"])
@@ -216,7 +286,7 @@ def job_sections(path, method, model, options, settings, output_files, config_me
     if sampled_block is not None:
         reproducibility["sampled_block_size"] = sampled_block
     density_options = {"wave_function": options["wave_function"]}
-    for name, values in (("part_settings", settings), ("grid_settings", model.model_dump()),
+    for name, values in (("part_settings", active), ("grid_settings", model.model_dump()),
                          ("density_settings", density_options), ("reproducibility_settings", reproducibility),
                          ("output_files", output_files)):
         sections.append(f"{name} = {format_setting(values)}")
@@ -236,6 +306,8 @@ def job_sections(path, method, model, options, settings, output_files, config_me
                               indent(grid_construction(model), "        "))
     loader = getsource(function_for_import_in_script.load_grid_and_density)
     helpers.append(loader)
+    imports.update(("from gbasis.evals.density import evaluate_density as sample_density",
+                    "from gbasis.wrappers import from_iodata"))
     helpers.extend([compute, getsource(_sample_density)])
 
     # Add the selected fit and its output writers.
@@ -254,7 +326,7 @@ def job_sections(path, method, model, options, settings, output_files, config_me
 
     # Import the names used by the emitted functions, preserving aliases and submodules.
     names = {node.id for source in [workflow, *timing, *helpers] for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Name)}
-    for module in (function_for_import_in_script,):
+    for module in (function_for_import_in_script, density_checkpoint, shared_grid, stockholder):
         for node in ast.parse(getsource(module)).body:
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
                 continue
@@ -272,6 +344,12 @@ def job_sections(path, method, model, options, settings, output_files, config_me
                  "HORTON imports" if module == "horton_part" else "Third-party packages")
         groups[group].append(statement)
     groups["Standard library"].append("try:\n    import resource\nexcept ImportError:\n    resource = None")
+    if custom:
+        name = "cvxopt_rescaled" if solver == "cvxopt-rescaled" else "make_lisa_partition"
+        groups["qcp_run_horton solver"] = [
+            f"try:\n    from qcp_run_horton.execution.function_for_import_in_script import {name}"
+            f"\nexcept ImportError as exc:\n    raise ImportError('Install qcp_run_horton to run {solver}.') from exc"
+        ]
     sections.insert(1, "\n\n".join(f"# {name}\n" + "\n".join(group) for name, group in groups.items()))
     sections.extend(["### TIMER AND RESOURCE USAGE", *timing, "### HELPER FUNCTIONS", *helpers, "### RUN", workflow])
     return sections

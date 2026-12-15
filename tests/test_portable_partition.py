@@ -13,7 +13,7 @@ import yaml
 def test_portable_partition(tmp_path, method):
     root = Path(__file__).resolve().parents[1]
     wfn = root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk"
-    config = dict(method=method, wfn_file=str(wfn), hardware_setup={"num_threads": 1},
+    config = dict(method=method, density={"wave_function": {"wfn_file": str(wfn)}}, hardware_setup={"num_threads": 1},
                   solver_settings={"maxiter": 400, "threshold": 1e-6})
     if method != "MBIS":
         config["basis"] = "set2-11-ravqz" if method == "GISA" else "gbasis0"
@@ -83,7 +83,7 @@ def test_provided_density_is_reused(tmp_path, monkeypatch):
     # Use a small, nondefault grid so the supplied archive determines the replay settings.
     wfn = Path(__file__).parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     settings = {"angular": {"scheme": "fixed", "points": 50}, "radial": {"scheme": "becke", "points": 20}}
-    job = horton_wpart_controller(method="GISA", wfn_file=str(wfn), grid=settings)
+    job = horton_wpart_controller(method="GISA", density={"wave_function": {"wfn_file": str(wfn)}}, grid=settings)
     archive = density_checkpoint.prepare_job_density(job, wfn, tmp_path)
     before = archive.read_bytes()
     density = {"wave_function": str(wfn), "density_file": str(archive)}
@@ -123,10 +123,9 @@ def test_wrapper_exports_from_saved_results(tmp_path, keep):
     root = Path(__file__).resolve().parents[1]
     wave = tmp_path / "hydrogen.fchk"
     copyfile(root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk", wave)
-    config = dict(method="LISA", basis="gbasis0", lmax=5, wfn_file=wave.name,
+    config = dict(method="LISA", basis="gbasis0", lmax=5, density={"wave_function": {"wfn_file": wave.name}},
                   hardware_setup={"num_threads": 1})
-    if keep:
-        config["density"] = {"wave_function": config.pop("wfn_file"), "keep_density": True}
+    config["density"]["keep_density"] = keep
     (tmp_path / "job.yml").write_text(yaml.safe_dump(config))
     cli = [sys.executable, str(root / "bin/run_horton_wpart.py"), "job.yml"]
     env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(root / "src"), os.environ.get("PYTHONPATH", ""))))

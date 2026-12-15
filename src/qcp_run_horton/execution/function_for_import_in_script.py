@@ -30,9 +30,17 @@ import grid
 import grid.utils
 import iodata
 import iodata.periodic
+
+# HORTON-Part
 import horton_part
-from gbasis.evals.density import evaluate_density as sample_density
-from gbasis.wrappers import from_iodata
+
+from .gisa import set_gisa_basis
+from .stockholder import (
+    BlockedGlobalLinearISAWPart, CheckedGaussianISAWPart, CheckedGlobalLinearISAWPart,
+    CheckedMBISWPart, PositiveNewtonGlobalLinearISAWPart,
+)
+from ..methods import CUSTOM_GLOBAL_SOLVERS, HORTON_GLOBAL_SOLVERS, partition_method
+
 
 logger = logging.getLogger("qcp_run_horton")
 
@@ -89,6 +97,18 @@ class Timer:
             report_progress(f"DONE SECTION: took {elapsed:.1f} [s]!")
 
 
+@contextlib.contextmanager
+def timed_section(description):
+    """Report elapsed time for a completed calculation stage."""
+    # Start the timer after emitting the section heading.
+    report_progress(f"START SECTION: {description}")
+    started = time.perf_counter()
+
+    # Report completion only after the body returns successfully.
+    yield started
+    report_progress(f"DONE SECTION: took {time.perf_counter() - started:.1f} [s]!")
+
+
 def unpack_wavefunction(path, directory):
     """Prepare a plain wavefunction in the wrapper's input directory."""
     opener = {".xz": lzma.open, ".gz": gzip.open}.get(path.suffix.lower())
@@ -139,6 +159,77 @@ def make_pro_atom_basis(custom_basis_data):
     return basis_data
 
 
+def cvxopt_rescaled(bs_funcs, rho, propars, points, weights, threshold, logger, **options):
+    """Start the LISA inner fit at the population assigned to the atom in this iteration."""
+    # Use the same radial integral as HORTON's population constraint.
+    target = np.einsum("i,i", weights, rho)
+    previous_total = np.sum(propars)
+    if not (np.isfinite(target) and target > 0 and np.isfinite(previous_total) and previous_total > 0):
+        raise ValueError(f"Cannot rescale LISA populations: previous total={previous_total}, target={target}")
+
+    # Scale a fresh vector so the previous fit keeps its proportions.
+    start = propars * (target / previous_total)
+    fitted = horton_part.solver_cvxopt(bs_funcs, rho, start, points, weights, threshold, logger, **options)
+    if fitted is None or not np.all(np.isfinite(fitted)):
+        raise RuntimeError(f"CVXOPT failed to fit the assigned atomic population of {target:.8f} electrons")
+    return fitted
+
+
+def lisa_solver(solver):
+    # HORTON accepts its built-in solver names or a custom inner-fit callback.
+    return cvxopt_rescaled if solver == "cvxopt-rescaled" else solver
+
+
+def make_lisa_partition(solver, solver_block_size=None, solver_workers=1, overlap_screening_cutoff=1e-20,
+                        solver_tile_size=512, sc_warmup=None, kld_history_file=None, **options):
+    # Global solvers optimize all atoms together on the molecular grid.
+    if solver in HORTON_GLOBAL_SOLVERS:
+        if solver_block_size is not None:
+            raise ValueError("solver_block_size requires a custom global LISA solver")
+        return horton_part.GlobalLinearISAWPart(solver=HORTON_GLOBAL_SOLVERS[solver], **options)
+    if solver in CUSTOM_GLOBAL_SOLVERS:
+        options["overlap_screening_cutoff"] = overlap_screening_cutoff
+    if solver in ("global-cvxopt_custom", "global-sc-cvxopt_custom"):
+        options["kld_history_file"] = kld_history_file
+    if solver == "global-sc-cvxopt_custom":
+        solver_block_size = 8192 if solver_block_size is None else solver_block_size
+        options["solver_options"] = {**(options.get("solver_options") or {}), **(sc_warmup or {})}
+    if solver == "global-m-newton-positive_custom":
+        block_size = 8192 if solver_block_size is None else solver_block_size
+        return PositiveNewtonGlobalLinearISAWPart(solver=CUSTOM_GLOBAL_SOLVERS[solver], solver_block_size=block_size,
+                                                  solver_workers=solver_workers, solver_tile_size=solver_tile_size, **options)
+    if solver_block_size is not None:
+        if solver not in CUSTOM_GLOBAL_SOLVERS:
+            raise ValueError("solver_block_size requires a global LISA solver")
+        return BlockedGlobalLinearISAWPart(solver=CUSTOM_GLOBAL_SOLVERS[solver], solver_block_size=solver_block_size,
+                                           solver_workers=solver_workers, solver_tile_size=solver_tile_size, **options)
+    if solver in CUSTOM_GLOBAL_SOLVERS:
+        return CheckedGlobalLinearISAWPart(solver=CUSTOM_GLOBAL_SOLVERS[solver], **options)
+    return horton_part.LinearISAWPart(solver=lisa_solver(solver), **options)
+
+
+def partition_converged(partition):
+    # Global CVXOPT records niter only on optimal termination, and global SC on convergence.
+    if isinstance(partition, horton_part.GlobalLinearISAWPart):
+        return "niter" in partition.cache
+    return bool(partition["change"] < partition._threshold)
+
+
+def warn_radial_density_tails(partition, points, density):
+    """Warn when any unit-population pro-atom primitive extends beyond the molecular density."""
+    # LISA and GISA provide the selected basis. MBIS starts from element-specific Slater shells.
+    basis = getattr(partition, "bs_helper", None)
+    if isinstance(partition, horton_part.MBISWPart):
+        initial = {z: horton_part.get_initial_mbis_propars(z) for z in np.unique(partition.numbers)}
+        basis = horton_part.ExpBasisFuncHelper(
+            exponents_orders={z: np.ones_like(v[1::2]) for z, v in initial.items()},
+            exponents={z: v[1::2] for z, v in initial.items()}, initials={z: v[::2] for z, v in initial.items()})
+    if basis is None:
+        return  # Plain ISA fits tabulated densities and has no primitive radial basis.
+
+    warn_radial_density(basis, partition.numbers, partition.coordinates, points, density, partition.density_cutoff)
+
+
 def warn_radial_density(basis, numbers, coordinates, points, density, cutoff):
     """Warn where a pro-atom primitive survives below the molecular density cutoff."""
     # The partition inherits HORTON-Part's DENSITY_CUTOFF. Compare at identical molecular points.
@@ -170,6 +261,75 @@ def warn_radial_density(basis, numbers, coordinates, points, density, cutoff):
             RuntimeWarning, stacklevel=2)
 
 
+def prepare_partition(mol, sampled, settings, basis_data, kld_history_file=None):
+    # Initialize the partition with the selected basis and solver.
+    options = dict(
+        coordinates=mol.atcoords,
+        numbers=mol.atnums,
+        pseudo_numbers=mol.atnums,
+        grid=sampled.grid,
+        moldens=sampled.density,
+        lmax=settings["lmax"],
+        maxiter=settings["solver_settings"]["maxiter"],
+        threshold=settings["solver_settings"]["threshold"],
+    )
+    method = partition_method(settings["method"])
+    logger = logging.getLogger("qcp_run_horton")
+    if logger.handlers:
+        options["logger"] = logger
+    if method == "ISA":
+        partition = horton_part.ISAWPart(**options)
+    elif method == "MBIS":
+        partition = CheckedMBISWPart(**options)
+    elif method == "GISA":
+        partition = CheckedGaussianISAWPart(solver=settings["solver"], **options)
+        set_gisa_basis(partition, horton_part.ExpBasisFuncHelper(**basis_data))
+    else:  # LISA
+        options["basis_func"] = horton_part.ExpBasisFuncHelper(**basis_data)
+        partition = make_lisa_partition(settings["solver"], solver_block_size=settings["kernel_settings"]["solver_block_size"],
+                                        kld_history_file=kld_history_file,
+                                        sc_warmup=settings.get("sc_warmup"),
+                                        solver_workers=settings["hardware_setup"]["num_threads"] or 1,
+                                        solver_tile_size=settings["kernel_settings"]["solver_tile_size"],
+                                        overlap_screening_cutoff=settings.get("overlap_screening_cutoff", 1e-20), **options)
+
+    return partition
+
+
+def initial_coefficients(partition, site):
+    # MBIS initializes alternating shell populations and exponents.
+    if isinstance(partition, horton_part.MBISWPart):
+        return horton_part.get_initial_mbis_propars(partition.numbers[site])[::2].tolist()
+
+    # LISA and GISA retain the normalized populations from before the first update.
+    start, end = partition._ranges[site:site + 2]
+    return partition.initial_propars_modified[start:end].tolist()
+
+
+def isa_radial_data(partition):
+    # Keep each site's final spherical density and its integration mesh in atomic units.
+    sites = []
+    for i in range(partition.natom):
+        radial = partition.get_rgrid(i)
+        density, _ = partition.get_proatom_rho(i)
+        sites.append(dict(radial_points=radial.points.tolist(), radial_weights=radial.weights.tolist(),
+                          density=density.tolist()))
+    return dict(method="ISA", coordinate_unit="bohr", density_unit="electron/bohr^3",
+                numbers=partition.numbers.tolist(), coordinates=partition.coordinates.tolist(),
+                radial_grids=sites, converged=bool(partition["change"] < partition._threshold))
+
+
+def write_results_manifest(filename, results):
+    # Describe the input digest beside its value in the results YAML.
+    manifest = ruamel.yaml.comments.CommentedMap(results)
+    manifest.yaml_add_eol_comment("SHA-256 of the validated input configuration.", key="hash_of_config_file")
+    writer = ruamel.yaml.YAML()
+    # Keep scientific-notation settings numeric in both PyYAML and ruamel.yaml.
+    writer.version = (1, 1)
+    writer.width = 2**31 - 1
+    writer.dump(manifest, pathlib.Path(filename))
+
+
 def inline_basis_lists(value):
     # Keep the mapping by element and print each primitive list on one line.
     if isinstance(value, dict):
@@ -178,7 +338,6 @@ def inline_basis_lists(value):
         value = ruamel.yaml.comments.CommentedSeq(value)
         value.fa.set_flow_style()
     return value
-
 
 def write_component_order(stream, key, kind, lmax):
     # Keep the labels in a flat YAML list with one annotated line per rank.
@@ -192,7 +351,6 @@ def write_component_order(stream, key, kind, lmax):
         row = ", ".join(f"'{label}'" for label in labels)
         stream.write(f"    {row},  # rank {rank}\n")
     stream.write("  ]\n")
-
 
 def write_distributed_multipoles(partition, method, filename):
     # Define the units, origin, and notation shared by all sites.
@@ -226,20 +384,6 @@ def write_distributed_multipoles(partition, method, filename):
         yaml.safe_dump({"sites": sites}, stream, sort_keys=False)
 
 
-def initial_coefficients(partition, site):
-    # MBIS initializes alternating shell populations and exponents.
-    if isinstance(partition, horton_part.MBISWPart):
-        return horton_part.get_initial_mbis_propars(partition.numbers[site])[::2].tolist()
-
-    # LISA and GISA retain the normalized populations from before the first update.
-    start, end = partition._ranges[site:site + 2]
-    return partition.initial_propars_modified[start:end].tolist()
-
-
-def partition_converged(partition):
-    return bool(partition["change"] < partition._threshold)
-
-
 def fitted_shells(partition, number, fitted):
     # MBIS fits alternating populations and exponents; LISA and GISA fit populations.
     if isinstance(partition, horton_part.MBISWPart):
@@ -268,16 +412,6 @@ def horton_weight_data(partition):
 
     return data
 
-
-def write_results_manifest(filename, results):
-    # Describe the input digest beside its value in the results YAML.
-    manifest = ruamel.yaml.comments.CommentedMap(results)
-    manifest.yaml_add_eol_comment("SHA-256 of the validated input configuration.", key="hash_of_config_file")
-    writer = ruamel.yaml.YAML()
-    # Keep scientific-notation settings numeric in both PyYAML and ruamel.yaml.
-    writer.version = (1, 1)
-    writer.width = 2**31 - 1
-    writer.dump(manifest, pathlib.Path(filename))
 
 
 def load_grid_and_density(filename, mol):
@@ -312,15 +446,6 @@ def load_grid_and_density(filename, mol):
         if not np.array_equal(archive["weights"], molecular_grid.weights):
             raise ValueError(f"Molecular quadrature weights mismatched in density file {filename}")
         return SimpleNamespace(grid=molecular_grid, density=density, weights=molecular_grid.weights)
-
-
-def _compute_density(mol):
-    """Reproduce the grid and density in memory from the FCHK."""
-    with timer.time("Building molecular grid"):
-        molecular_grid = build_grid(mol, grid_settings)
-    block_size = reproducibility_settings.get("sampled_block_size") or part_settings["kernel_settings"]["density_block_size"]
-    density = _sample_density(mol, molecular_grid, block_size)
-    return SimpleNamespace(grid=molecular_grid, density=density, weights=molecular_grid.weights)
 
 
 def _sample_density(mol, grid, block_size):
@@ -358,6 +483,15 @@ def _sample_density(mol, grid, block_size):
                 report_progress(f"Estimate after first block ({remaining_blocks} blocks remaining): "
                                 f"this section will take another {remaining_seconds:.1f} [s]!")
     return density
+
+
+def _compute_density(mol):
+    """Reproduce the grid and density in memory from the FCHK."""
+    with timer.time("Building molecular grid"):
+        molecular_grid = build_grid(mol, grid_settings)
+    block_size = reproducibility_settings.get("sampled_block_size") or part_settings["kernel_settings"]["density_block_size"]
+    density = _sample_density(mol, molecular_grid, block_size)
+    return SimpleNamespace(grid=molecular_grid, density=density, weights=molecular_grid.weights)
 
 
 def partition_workflow():
