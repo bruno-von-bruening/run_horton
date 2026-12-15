@@ -265,6 +265,12 @@ shell to the tightest, it evaluates one exponential per atom and grid point.
 It obtains each tighter Gaussian by squaring the preceding unnormalized value,
 then applies the shell's normalization.
 
+Custom global SC and DIIS fits warn once when the molecular density reaches
+the cutoff but the promolecule falls below it. The warning also applies to
+the SC warm-up before CVXOPT. HORTON's population update omits those points.
+If the fitted populations sum to fewer electrons than the grid integral,
+check whether the basis needs more diffuse functions.
+
 Use `global-sc-cvxopt_custom` to warm-start constrained global CVXOPT with global SC.
 For example, the intermediate C₂₄H₁₂ grid used eight threads and 2,048-point tiles
 for the fast SC update.

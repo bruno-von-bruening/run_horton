@@ -168,8 +168,16 @@ def cvxopt_rescaled(bs_funcs, rho, propars, points, weights, threshold, logger, 
     if not (np.isfinite(target) and target > 0 and np.isfinite(previous_total) and previous_total > 0):
         raise ValueError(f"Cannot rescale LISA populations: previous total={previous_total}, target={target}")
 
-    # Scale a fresh vector so the previous fit keeps its proportions.
-    start = propars * (target / previous_total)
+    # Scale mantissas separately so an extreme ratio cannot overflow or vanish first.
+    fractions, powers = np.frexp(propars)
+    numerator, up = np.frexp(target)
+    denominator, down = np.frexp(previous_total)
+    with np.errstate(under="ignore", over="ignore"):
+        start = np.ldexp((fractions / denominator) * numerator, powers + up - down)
+    if not np.isfinite(start).all() or np.any((propars != 0) & (start == 0)):
+        raise ValueError(f"Cannot represent rescaled LISA populations for target={target}")
+
+    # Pass only a representable starting vector to the inner fit.
     fitted = horton_part.solver_cvxopt(bs_funcs, rho, start, points, weights, threshold, logger, **options)
     if fitted is None or not np.all(np.isfinite(fitted)):
         raise RuntimeError(f"CVXOPT failed to fit the assigned atomic population of {target:.8f} electrons")

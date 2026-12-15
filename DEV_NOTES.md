@@ -1,5 +1,36 @@
 # Developer notes
 
+## Numerical issues in HORTON-Part 1.2.0
+
+These operations live in the installed dependency. Recheck them when
+upgrading HORTON-Part. The runner's custom LISA safeguards do not change
+the upstream implementations.
+
+- **MBIS** (`mbis.py:128–146,356`). A shell can vanish through exponential
+  underflow or because every assigned density falls below the cutoff.
+  Both radial moments then vanish and the exponent update `3 * m0 / m1`
+  yields NaN. A single point at one bohr with unit weight, density `1e-20`
+  and initial parameters `[1., 2.]` reproduces this in `opt_mbis_propars`.
+  Check the shell moments and resulting exponent before updating the atom.
+  The final valence width also takes the reciprocal of the last exponent.
+- **Quasi-Newton LISA** (`algo/quasi_newton.py:42–47`, called by
+  `alisa.py:919` and `glisa.py:758`). BFGS divides by both `s @ y` and
+  its square. An unchanged gradient gives zero curvature. Even with
+  `s = y = [1e-90]`, the dot product survives but its square underflows
+  in float64. Both cases produced NaN. Skip or reset the update when
+  curvature is non-finite or too small to use safely.
+- **Global SC and entropy** (`glisa.py:856–871` and
+  `core/stockholder.py:145–151`). Both mask points where the promolecule
+  is below the cutoff, even for resolved molecular density. A finite
+  entropy can therefore hide missing population. On the H₂ 300 × 302
+  checkpoint with one Gaussian of exponent 10 per atom, the first SC
+  update retained about 1.7006 of 2 electrons. Preserve a positive
+  density cutoff. A zero cutoff also admits zero denominators.
+- **Gaussian basis** (`core/basis.py:163–166` and `gisa.py:389–394`).
+  The exponential helper accepts zero exponents. A zero Gaussian exponent
+  gives a zero denominator on the corresponding GISA overlap diagonal.
+  Require finite, strictly positive exponents before forming the matrix.
+
 ## HORTON Cartesian moment order
 
 HORTON-Part calls QC-Grid to integrate Cartesian monomials. Import

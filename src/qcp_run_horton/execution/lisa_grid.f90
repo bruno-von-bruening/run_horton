@@ -5,7 +5,7 @@ module lisa_grid_kernel
     implicit none
     private
     integer, parameter :: partition_tile=512
-    public :: lisa_grid, lisa_sc_update, lisa_partition_weights, lisa_aim_moments
+    public :: lisa_grid, lisa_partition_weights, lisa_aim_moments
 
 contains
     subroutine evaluate_basis(n, xyz, centers, ranges, orders, alpha, norm, basis, doubled)
@@ -222,17 +222,18 @@ contains
         !$omp end parallel
     end subroutine
 
-    subroutine lisa_sc_update(ng,na,nf,points,centers,ranges,orders,alpha,norm,rho,weights,coeff, &
-                              cutoff,block_size,tile_size,workers,promol,updated) bind(C)
+    subroutine lisa_sc_update_checked(ng,na,nf,points,centers,ranges,orders,alpha,norm,rho,weights,coeff, &
+                                      cutoff,block_size,tile_size,workers,promol,updated,omitted) bind(C)
         integer(c_int), value :: ng,na,nf,block_size,tile_size,workers
         real(c_double), value :: cutoff
         integer(c_int), intent(in) :: ranges(na+1)
         real(c_double), intent(in) :: points(3,ng),centers(3,na),orders(nf),alpha(nf),norm(nf)
         real(c_double), intent(in) :: rho(ng),weights(ng),coeff(nf)
         real(c_double), intent(out) :: promol(ng),updated(nf)
+        integer(c_int), intent(out) :: omitted
         real(c_double), allocatable :: basis(:,:),factor(:),partial(:)
-        integer :: nb,tile,threads,b,first,last,start,stop,n,k,i,a
-        logical :: doubled(na)
+        integer :: nb,tile,threads,b,first,last,start,stop,n,k,i,q
+        logical :: doubled(na),invalid
 
         doubled=doubled_gaussian_sites(ranges,orders,alpha)
 
@@ -241,8 +242,10 @@ contains
         tile=min(tile_size,block_size,ng)
         threads=min(workers,nb)
         updated=0
-        !$omp parallel num_threads(threads) default(shared) &
-        !$omp private(b,first,last,start,stop,n,k,i,basis,factor,partial)
+        omitted=0
+        invalid=.false.
+        !$omp parallel num_threads(threads) default(shared) reduction(+:omitted) reduction(.or.:invalid) &
+        !$omp private(b,first,last,start,stop,n,k,i,q,basis,factor,partial)
         allocate(basis(tile,nf),factor(tile),partial(nf))
         !$omp do ordered schedule(dynamic,1)
         do b=1,nb
@@ -255,13 +258,18 @@ contains
                 call evaluate_basis(n,points(:,start:stop),centers,ranges,orders,alpha,norm,basis,doubled)
                 call form_model(n,coeff,basis,promol(start:stop))
 
-                ! Preserve HORTON's full model and its two density cutoffs for the population update.
+                ! Count lost target points during the existing cutoff pass.
                 if (all(rho(start:stop)<cutoff)) cycle
                 do k=1,n
-                    if (rho(start+k-1)<cutoff .or. promol(start+k-1)<cutoff) then
-                        factor(k)=0
+                    q=start+k-1
+                    factor(k)=0
+                    if (rho(q)<cutoff) cycle
+                    if (.not.ieee_is_finite(promol(q))) then
+                        invalid=.true.
+                    else if (promol(q)<cutoff .or. promol(q)<=0) then
+                        omitted=omitted+1
                     else
-                        factor(k)=weights(start+k-1)*(rho(start+k-1)/promol(start+k-1))
+                        factor(k)=weights(q)*(rho(q)/promol(q))
                     endif
                 enddo
                 do i=1,nf
@@ -278,6 +286,7 @@ contains
         deallocate(basis,factor,partial)
         !$omp end parallel
         updated=coeff*updated
+        if (invalid) omitted=-1
     end subroutine
 
     subroutine add_pairs(n,basis,s,ptr,cols,amplitude_cutoff,h)
@@ -440,7 +449,9 @@ contains
                     promol(selected(start:start+n-1))=trial(:n)
                     cycle
                 endif
-                if (.not.supplied .and. any(trial(:n)<=0 .or. .not.ieee_is_finite(trial(:n)))) then
+                ! Supplied Newton models can be masked only for the ordinary cutoff objective.
+                if (any(.not.ieee_is_finite(trial(:n))) .or. &
+                    ((positive .or. .not.supplied) .and. any(trial(:n)<=0))) then
                     invalid=.true.
                     exit
                 endif
@@ -460,8 +471,16 @@ contains
         deallocate(selected,basis,g,h,xyz,trial)
         !$omp end parallel
 
-        ! Restore symmetric coefficient order, leaving screened pairs exactly zero.
+        ! Finite trials can still overflow when forming or summing their derivatives.
+        if (.not.ieee_is_finite(value)) status=1
+        if (deriv>=1) then
+            if (any(.not.ieee_is_finite(grad(:nf)))) status=1
+        endif
         if (deriv/=2) return
+        if (any(.not.ieee_is_finite(total_h))) status=1
+        if (status/=0) return
+
+        ! Restore symmetric coefficient order, leaving screened pairs exactly zero.
         hessian(:int(nf,c_int64_t)*nf)=0
         do i=1,nf
             do p=ptr(i)+1,ptr(i+1)

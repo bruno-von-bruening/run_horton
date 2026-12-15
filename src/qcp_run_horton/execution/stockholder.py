@@ -18,6 +18,20 @@ from scipy.linalg.blas import dsyrk
 from threadpoolctl import threadpool_limits
 
 
+def _validate_exponents(exponents):
+    # Zero exponents have no normalized Gaussian and make pair ratios undefined.
+    if not np.isfinite(exponents).all() or np.any(exponents <= 0.0):
+        raise ValueError("LISA requires finite positive exponents")
+
+
+def _finite_terms(terms):
+    # Check only the reduced objective and requested derivatives, once per evaluation.
+    if terms is None:
+        return None
+    values = terms if isinstance(terms, tuple) else (terms,)
+    return terms if all(np.isfinite(value).all() for value in values) else None
+
+
 def primitive_envelope(basis, number, radii):
     # Compare each unit-population primitive at the same physical points.
     maximum = np.zeros(len(radii))
@@ -114,6 +128,7 @@ class GaussianOverlapScreen:
             return None
         orders = np.concatenate([basis.get_order(z) for z in numbers])
         exponents = np.concatenate([basis.get_exponent(z) for z in numbers])
+        _validate_exponents(exponents)
         centers = np.repeat(coordinates, [basis.get_nshell(z) for z in numbers], axis=0)
         keep = np.ones((len(orders), len(orders)), dtype=bool)
 
@@ -126,9 +141,13 @@ class GaussianOverlapScreen:
             diff = centers[j] - centers[i]
             r2 = np.einsum("ij,ij->i", diff, diff)
             small, large = np.minimum(a, b), np.maximum(a, b)
-            ratio = small / large
-            log_overlap = 1.5 * (np.log(2.) + 0.5 * np.log(ratio) - np.log1p(ratio))
-            log_overlap -= small / (1. + ratio) * r2
+
+            # Keep the logarithm finite even when the ratio rounds to zero.
+            with np.errstate(under="ignore"):
+                ratio = small / large
+                log_ratio = np.log(small) - np.log(large)
+                log_overlap = 1.5 * (np.log(2.) + 0.5 * log_ratio - np.log1p(ratio))
+                log_overlap -= small / (1. + ratio) * r2
             keep[i, j] = keep[j, i] = log_overlap >= log_cutoff
         return None if keep.all() else cls(keep)
 
@@ -221,7 +240,35 @@ class CheckedGlobalLinearISAWPart(StockholderTailCheck, horton_part.GlobalLinear
         self.overlap_screening_cutoff = overlap_screening_cutoff
         self.kld_history_file = kld_history_file
         self.coefficient_history_file = coefficient_history_file
+        self._sc_warned = False
         super().__init__(*args, **kwargs)
+
+        # Both SC and the KL masks include equality at the density cutoff.
+        if not np.isfinite(self.density_cutoff) or self.density_cutoff <= 0:
+            raise ValueError("density_cutoff must be finite and positive")
+        if isinstance(self.bs_helper, horton_part.ExpBasisFuncHelper):
+            for number in np.unique(self.numbers):
+                _validate_exponents(self.bs_helper.get_exponent(number))
+
+    def _warn_sc_omissions(self, model, omitted=None):
+        # Native SC counts omissions in its integration loop. Other paths use the existing model.
+        if self._sc_warned:
+            return
+        if omitted is None:
+            omitted = np.count_nonzero((self._moldens >= self.density_cutoff) & (model < self.density_cutoff))
+        if omitted:
+            self._sc_warned = True
+            warnings.warn(
+                f"Global SC cutoff omitted {omitted} grid point{'s' if omitted != 1 else ''} where molecular "
+                f"density reaches {self.density_cutoff:.2g} e/bohr^3 but the promolecule is below it. "
+                "Check the diffuse basis functions for missing population.", RuntimeWarning, stacklevel=3)
+
+    def calc_promol_dens(self, propars):
+        # Inspect the dense model used by HORTON's SC and DIIS population updates.
+        model = super().calc_promol_dens(propars)
+        if self._solver in ("sc", "diis"):
+            self._warn_sc_omissions(model)
+        return model
 
     def _finalize_propars(self):
         # HORTON copies every history into an ndarray; keep disk-backed weights mapped instead.
@@ -264,6 +311,14 @@ class CheckedGlobalLinearISAWPart(StockholderTailCheck, horton_part.GlobalLinear
         return lower
 
     def _working_matrix(self, rho, rho0, nb_par, nderiv=0):
+        # Newton callers unpack these terms directly, so fail before a linear solve.
+        with np.errstate(divide="raise", invalid="raise", over="raise", under="ignore"):
+            terms = self._dense_terms(rho, rho0, nb_par, nderiv)
+        if _finite_terms(terms) is None:
+            raise FloatingPointError("Non-finite global LISA objective or derivatives")
+        return terms
+
+    def _dense_terms(self, rho, rho0, nb_par, nderiv):
         # Keep the native dense value and gradient. Screen second derivatives in bounded point blocks.
         if nderiv != 2 or self._overlap_screen is None:
             return super()._working_matrix(rho, rho0, nb_par, nderiv)
@@ -283,7 +338,10 @@ class CheckedGlobalLinearISAWPart(StockholderTailCheck, horton_part.GlobalLinear
         model = self.calc_promol_dens(coefficients)
         if np.any(active & ((model <= 0.0) | ~np.isfinite(model))):
             return None
-        return self._working_matrix(self._moldens, model, len(coefficients), nderiv)
+        try:
+            return self._working_matrix(self._moldens, model, len(coefficients), nderiv)
+        except FloatingPointError:
+            return None
 
     def solver_cvxopt(self, allow_neg_pars=False, verbose=False, *, initial=None, history=None, **cvxopt_options):
         # Set up HORTON's population constraints and record the common starting point.
@@ -469,14 +527,19 @@ class BlockedGlobalLinearISAWPart(CheckedGlobalLinearISAWPart):
     def _sc_update_with_model(self, x):
         # HORTON's SC population update integrates x_i b_i rho / rho0 with its density cutoffs.
         sc_update = getattr(self._native_grid, "sc_update", None)
-        result = sc_update(x, self._moldens, self.solver_tile_size) if sc_update is not None else None
-        if result is not None:
-            return result
+        result = None if sc_update is None else sc_update(x, self._moldens, self.solver_tile_size, return_omitted=True)
+        if result is None:
+            model = self.calc_promol_dens(x)
+            _, gradient = self._working_matrix(self._moldens, model, len(x), 1)
+            updated, omitted = -x * gradient, None
+        else:
+            updated, model, omitted = result
 
-        # The streamed reference implementation evaluates the two integrals separately.
-        model = self.calc_promol_dens(x)
-        _, gradient = self._working_matrix(self._moldens, model, len(x), 1)
-        return -x * gradient, model
+        # Report the first mismatch without changing HORTON's population formula.
+        self._warn_sc_omissions(model, omitted)
+        if not np.isfinite(updated).all():
+            raise FloatingPointError("Non-finite global SC populations")
+        return updated, model
 
     def function_g(self, x):
         # HORTON asks for this same model again when recording the old iterate's entropy.
@@ -535,7 +598,10 @@ class BlockedGlobalLinearISAWPart(CheckedGlobalLinearISAWPart):
 
     def _working_matrix(self, rho, rho0, nb_par, nderiv):
         # Modified Newton supplies its previously computed full-grid scalar density.
-        return self._accumulate_terms(rho, rho >= self.density_cutoff, nderiv, model=rho0)
+        terms = self._accumulate_terms(rho, rho >= self.density_cutoff, nderiv, model=rho0)
+        if terms is None:
+            raise FloatingPointError("Invalid global LISA model density, objective or derivatives")
+        return terms
 
     def _block_terms(self, basis, trial, target, weights, nderiv):
         # Match HORTON's cutoff for valid trials, preserving signed quadrature weights.
@@ -562,16 +628,32 @@ class BlockedGlobalLinearISAWPart(CheckedGlobalLinearISAWPart):
         if self._native_grid is not None:
             terms = self._native_grid.evaluate(nderiv, self.solver_tile_size, coefficients=coefficients, model=model,
                                                density=rho, active=active, positive=self._positive_objective)
-            if nderiv == 2 and terms is not None:
-                self._record_hessian_time(started)
-            return terms
+        else:
+            # Let the optimizer backtrack if a finite trial overflows during reduction.
+            try:
+                with np.errstate(divide="raise", invalid="raise", over="raise", under="ignore"):
+                    terms = self._python_terms(rho, active, nderiv, model, coefficients)
+            except FloatingPointError:
+                return None
 
+        # Check the final reduction before accepting the trial.
+        if nderiv == 2 and terms is not None:
+            self._record_hessian_time(started)
+        return _finite_terms(terms)
+
+    def _python_terms(self, rho, active, nderiv, model, coefficients):
         # Use bounded Python blocks for helpers without a native representation.
         size = self._ranges[-1]
         value = 0.0
         gradient = np.zeros(size) if nderiv else None
         hessian = np.zeros((size, size)) if nderiv == 2 else None
+
         def evaluate(block):
+            # NumPy error handling is thread-local, including in the worker pool.
+            with np.errstate(divide="raise", invalid="raise", over="raise", under="ignore"):
+                return evaluate_block(block)
+
+        def evaluate_block(block):
             # Form this block's trial density with the same basis used in its derivatives.
             selected = active[block]
             if not np.any(selected):
@@ -579,7 +661,9 @@ class BlockedGlobalLinearISAWPart(CheckedGlobalLinearISAWPart):
             points = self.grid.points[block][selected]
             basis = self._basis_block(points) if model is None or nderiv else None
             trial = basis @ coefficients if model is None else model[block][selected]
-            if model is None and np.any((trial <= 0.0) | ~np.isfinite(trial)):
+            if not np.isfinite(trial).all():
+                return None
+            if (model is None or self._positive_objective) and np.any(trial <= 0.0):
                 return None
 
             # Evaluate all terms on the same points and quadrature weights.
@@ -604,7 +688,6 @@ class BlockedGlobalLinearISAWPart(CheckedGlobalLinearISAWPart):
         if hessian is None:
             return value, gradient
         symmetric = hessian + np.tril(hessian, -1).T
-        self._record_hessian_time(started)
         return value, gradient, symmetric
 
     def _record_hessian_time(self, started):
@@ -711,7 +794,7 @@ class PositiveNewtonGlobalLinearISAWPart(BlockedGlobalLinearISAWPart):
         for iteration in range(1, maxiter + 1):
             terms = self._positive_terms(current, active, 2)
             if terms is None:
-                raise RuntimeError("Positive Newton model density outside the resolved KL domain.")
+                raise RuntimeError("Positive Newton model outside the resolved KL domain or non-finite derivatives.")
             value, derivative, hessian = terms
             gradient = derivative + 1.0
             target = self._positive_newton_target(current, gradient, hessian)

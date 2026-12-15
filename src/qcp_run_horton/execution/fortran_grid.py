@@ -39,8 +39,7 @@ def _load_kernel():
 
 @lru_cache(maxsize=1)
 def _load_sc_kernel():
-    # Older shared libraries can still evaluate the update in two passes.
-    kernel = getattr(_load_library(), "lisa_sc_update", None)
+    kernel = getattr(_load_library(), "lisa_sc_update_checked", None)
     if kernel is None:
         return None
     integer = ctypes.c_int
@@ -48,6 +47,7 @@ def _load_sc_kernel():
     indices = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
     kernel.argtypes = [integer, integer, integer, doubles, doubles, indices, doubles, doubles, doubles,
                        doubles, doubles, doubles, ctypes.c_double, integer, integer, integer, doubles, doubles]
+    kernel.argtypes += [ctypes.POINTER(integer)]
     kernel.restype = None
     return kernel
 
@@ -196,7 +196,7 @@ class FortranGrid:
             raise ValueError("tile_size must be a positive integer")
         return min(size, self.block_size)
 
-    def sc_update(self, coefficients, density, tile_size):
+    def sc_update(self, coefficients, density, tile_size, *, return_omitted=False):
         # Return the shell populations and the full old model for HORTON's entropy history.
         kernel = _load_sc_kernel()
         if kernel is None:
@@ -206,10 +206,17 @@ class FortranGrid:
         rho = _vector(density, self.ng)
         model = np.empty(self.ng)
         updated = np.zeros(self.nf)
+        omitted = ctypes.c_int()
         if self.ng:
             kernel(self.ng, self.na, self.nf, self.points, self.centers, self.ranges, self.orders,
                    self.exponents, self.norms, rho, self.weights, coeff, self.cutoff, self.block_size,
-                   tile, self.workers, model, updated)
+                   tile, self.workers, model, updated, ctypes.byref(omitted))
+
+        # Reject a non-finite model reported by the native kernel.
+        if omitted.value < 0 or not np.isfinite(updated).all():
+            raise FloatingPointError("Non-finite global SC model or populations")
+        if return_omitted:
+            return updated, model, omitted.value
         return updated, model
 
     def evaluate(self, order, tile_size, *, coefficients=None, model=None, density=None, active=None, positive=False):
