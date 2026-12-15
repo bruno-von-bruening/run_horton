@@ -164,10 +164,129 @@ configured ceiling and a possible memory-limit kill.
 
 ## Atomic multipoles
 
-LISA and MBIS calculate through rank four by default. Use `--lmax 5` or
-set `lmax: 5` in the input YAML to include atomic 32-poles. The CLI value
-overrides the YAML setting. Each atom gains 11 real spherical components
-in the `.mom` file and 21 Cartesian components in `<method>_moments.txt`.
+ISA, LISA, GISA, and MBIS calculate through rank four by default. Use `--example --lmax 5` or
+set `lmax: 5` in the input YAML to include atomic 32-poles. Each atom gains 11 real spherical components
+in the `.mom` file and, when requested, 21 Cartesian components in `results_supp/<method>_Hortons_atomic_grid_evaluation.yml`.
+
+The `.mom` file prints site coordinates to 10 decimal places and moments to 8
+by default. Set `mom_file_decimals` under `output` to override the moment
+precision. Site coordinates use at least 10 places and match any higher
+moment precision. Generated examples omit this optional key.
+The widest rounded value sets the column width, so decimal points align across
+sites and ranks. The multipole YAML retains the original floating-point values.
+
+## Plain ISA on hydrogen
+
+From the repository root, run plain ISA on the same H₂ wavefunction used in the
+LISA, GISA, and MBIS tests.
+
+```sh
+run_horton_wpart.py --example --method ISA --wfn tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk --lmax 5
+run_horton_wpart.py horton_wpart_controller.yml --exc
+```
+
+In a controller YAML, use `method: ISA` and leave `basis` and `solver` unset.
+ISA updates the spherical pro-atom density on each atom's radial grid.
+`results_supp/ISA_weights.yml` stores the radii in bohr, radial quadrature weights, and
+density samples in electrons per cubic bohr. The solution file records
+`representation: radial_grid` and can be loaded with `Stockholder_Partitioning.from_file()`.
+
+## LISA pro-atom basis sets
+
+Before fitting, the runner reports the grid-integrated and expected electron counts.
+An absolute error below `1e-4` electrons is logged at INFO. An error at or above
+that threshold produces a warning. Cached runs use the reference count stored
+with the wavefunction density. If the checkpoint lacks a reference count, the
+runner reports the integrated value and warns that it cannot check its accuracy.
+
+Before fitting a fresh or cached density, the runner compares the molecular density
+with every unit-population radial primitive on the same molecular grid. It warns
+once if `abs(density) < cutoff` and any `abs(primitive) >= cutoff`, reporting the
+number of distinct points and the largest primitive value there. The cutoff comes
+from the partition's `density_cutoff`, which defaults to HORTON-Part's
+`DENSITY_CUTOFF` (1e-15 electrons/bohr³ in 1.2.0). The check uses the selected
+LISA or GISA basis and the initial Slater shells for MBIS. Plain ISA uses tabulated
+densities. Fitting continues after the warning.
+
+After HORTON normalizes the stockholder weights, the runner also compares each
+assigned density `w_A * rho` with the primitives centered on atom A, on the
+grid used for those weights. It reports the first affected update per atom,
+including how many flagged points still have molecular density above or at the
+cutoff. MBIS uses its current Slater exponents for this comparison. Alternating
+methods update weights during fitting. Global LISA updates them after the
+optimizer returns, so a global fit that stops inside the optimizer can only
+report the pre-fit molecular check.
+
+With `method: LISA`, the controller defaults to alternating LISA with `solver: cvxopt`.
+The alternating scheme partitions the density and fits each atom separately at each stockholder step.
+Use `solver: sc` for self-consistent atomic fits.
+For a joint fit of every atom’s coefficients on the molecular grid, select a global solver.
+
+```yaml
+method: LISA
+solver: global-cvxopt_custom
+```
+
+The runner's global CVXOPT callback rejects trial pro-molecule densities that are
+nonpositive at points where the molecular density reaches HORTON-Part's density
+cutoff. CVXOPT can then shorten the step. The runner uses the returned
+coefficients only when CVXOPT reports optimal termination.
+Consecutive requests at identical coefficient values reuse the previous
+objective and available derivatives. Each Hessian request applies CVXOPT's
+current multiplier to the stored unscaled Hessian.
+
+Global Gaussian LISA Hessians use `overlap_screening_cutoff: 1.0e-20` by default.
+The runner computes analytic overlaps between L²-normalized spherical Gaussians
+at the supplied atomic coordinates and skips pairs with overlap strictly below
+the cutoff. The diagonal, non-Gaussian pairs, objective and gradient are retained.
+Set the cutoff to `0` for a full Hessian.
+
+For large molecular grids, set `kernel_settings.solver_block_size` to 8192 with a global LISA solver.
+The runner computes basis values for one grid block per
+worker, accumulates the objective and its derivatives, then discards those
+values. It assembles one triangle of the Hessian and preserves signed
+quadrature weights. When the Fortran library is available, one OpenMP team
+evaluates HORTON exponential primitives, the pro-molecule density, KLD, gradient
+and screened Hessian in a single call per optimizer request. `hardware_setup.num_threads` sets
+the worker count (one by default). `kernel_settings.solver_tile_size` selects the maximum number
+of resolved points per inner tile (default 512). Each worker retains one tile
+of basis values and reduces its derivatives in original grid-block order.
+Source-only installations and other basis helpers use Python block workers
+with one BLAS thread each. The sampled molecular density,
+stockholder weights, and multipoles use the usual HORTON grid. Omit
+`solver_block_size` to use dense fitting.
+
+Use `solver: global-sc_custom` for HORTON-Part’s global self-consistent updates. With
+grid blocks enabled, each update integrates the shell populations over the
+molecular grid and reuses the old model density for the entropy history. The
+Fortran SC kernel forms the model and all shell integrals in one pass through
+the basis tiles. For atoms whose Gaussian exponents double from the most diffuse
+shell to the tightest, it evaluates one exponential per atom and grid point.
+It obtains each tighter Gaussian by squaring the preceding unnormalized value,
+then applies the shell's normalization.
+
+Use `global-sc-cvxopt_custom` to warm-start constrained global CVXOPT with global SC.
+For example, the intermediate C₂₄H₁₂ grid used eight threads and 2,048-point tiles
+for the fast SC update.
+
+```yaml
+method: LISA
+solver: global-sc-cvxopt_custom
+hardware_setup:
+  num_threads: 8
+kernel_settings:
+  solver_tile_size: 2048
+sc_warmup:
+  kld_threshold: 0.05
+  patience: 3
+```
+
+The defaults switch after three consecutive completed SC updates with
+`0 <= previous_KLD - current_KLD < 0.05`. A larger decrease or an increase
+resets the count. CVXOPT starts from the coefficients at the reported KLD
+and applies its usual convergence criteria. If SC reaches its iteration
+limit or proposes invalid populations, the last scored coefficients go to
+CVXOPT. The log reports the switch and the KLD history covers both phases.
 
 For `global-cvxopt_custom` and `global-sc-cvxopt_custom`, follow `output.kld_history_file`
 (default `results_supp/kld_history.yml`) during the fit. The comment on the latest line gives
@@ -190,16 +309,38 @@ with lzma.open("results_supp/coefficient_history.yml.xz", "rt") as stream:
     coefficients = yaml.safe_load(stream)["final_coefficients"]
 ```
 
-## LISA pro-atom basis sets
+Use `solver: global-m-newton_custom` for HORTON-Part’s global modified Newton method.
+Use `solver: global-diis_custom` for HORTON-Part’s fixed-depth global Pulay DIIS.
+Its default history depth is eight, and it uses the same population update as global SC.
+Use `solver: global-quasi-newton_custom` for HORTON-Part’s BFGS solver. Its default
+starts with the identity as the inverse Hessian and updates that approximation
+from changes in coefficients and gradients after accepted steps.
 
-Use `--method GISA` to fit Gaussian pro-atoms by quadratic programming. GISA uses
+Use `solver: global-m-newton-positive_custom` to require a strictly positive population
+for each Gaussian primitive at every accepted Newton iterate. A local partition
+class uses CVXOPT to solve the coefficient-bounded quadratic subproblem. The
+line search evaluates the extended KL on the fixed set of points where the
+target density reaches HORTON's cutoff, including positive trial densities
+below that cutoff. The solver stops when the
+projected gradient meets the partition threshold. Coefficients can approach
+zero. The population term in the extended KL is the same as in HORTON's modified
+Newton method. This solver uses grid blocks of 8,192 points by default and accepts
+`solver_block_size` and `hardware_setup.num_threads`.
+
+Use `solver: cvxopt-rescaled` to start each atomic CVXOPT fit at its currently assigned
+electron count. The wrapper multiplies the incoming Gaussian populations by the ratio of
+the assigned electron count to their sum, preserving their proportions.
+Changing the starting vector can affect convergence in either direction. A failed
+inner fit stops the rescaled run and reports the assigned atomic population.
+
+Use `--example --method GISA` to fit Gaussian pro-atoms by quadratic programming. GISA uses
 the `quadprog` solver by default. Select `--basis gbasis0` for the built-in Gaussian
 basis or `--basis set2-11-ravqz` for the bundled `set2-11-ravqz` basis.
 
 Use `--basis gbasis0` for HORTON-Part’s built-in GISA Gaussian basis. Omitting
 `--basis` also selects the HORTON-Part default.
 The package includes the CamCASP-derived radial basis `set2-11-ravqz`.
-Select it in the controller with `basis: set2-11-ravqz`.
+Select it with `run_horton_wpart.py --example --method LISA --basis set2-11-ravqz --wfn <file.fchk>`.
 See the [basis notes](basis/BASIS.md) for element coverage, local overrides, and the CamCASP comparison test.
 
 ## Generate a standalone HORTON-Part job
