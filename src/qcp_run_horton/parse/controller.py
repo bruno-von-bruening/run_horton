@@ -1,7 +1,11 @@
+from pathlib import Path
 from typing import Annotated, Literal
 
-from grid import BeckeRTransform, BeckeWeights, ExpRTransform, GaussChebyshev, MolGrid, UniformInteger
-from grid.angular import LEBEDEV_NPOINTS
+import yaml
+from qcp_density_operations.grid_settings import (
+    BeckeRadial, ExponentialRadial, FixedAngular, GridParameters, MolecularGridSettings,
+    MuraKnowlesRadial, PrunedAngular, TreutlerAhlrichsRadial,
+)
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from qcp_global_utils.parser.parser import controller_model
@@ -9,94 +13,9 @@ from qcp_global_utils.shell_processes.memory_scope import validate_memory_limit
 
 from qcp_run_horton.methods import partition_method
 
+from qcp_run_horton.util import generated_file_header
+
 from . import file
-
-
-RadialPointCount = Annotated[int, Field(ge=2)]
-DEFAULT_ANGULAR_PRESET = "ultrafine"
-
-
-class GridParameters(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-
-
-class RadialGrid(GridParameters):
-    scheme: str
-    points: RadialPointCount
-
-
-class ExponentialRadial(RadialGrid):
-    scheme: Literal["exponential"] = "exponential"
-    points: RadialPointCount = 200
-    rmin: float = Field(default=0.0005, gt=0)
-    rmax: float = Field(default=20.0, gt=0)
-
-    @model_validator(mode="after")
-    def check_bounds(self):
-        # Exponential shells advance outward from the first point.
-        if self.rmax <= self.rmin:
-            raise ValueError("rmax must exceed rmin")
-        return self
-
-    def build(self):
-        # Map uniform integer nodes onto exponentially spaced radii.
-        return ExpRTransform(self.rmin, self.rmax, self.points - 1).transform_1d_grid(
-            UniformInteger(self.points)
-        )
-
-
-class BeckeRadial(RadialGrid):
-    scheme: Literal["becke"] = "becke"
-    points: RadialPointCount = 150
-    rmin: float = Field(default=1e-4, ge=0)
-    scale: float = Field(default=1.5, gt=0)
-
-    def build(self):
-        # Use the upstream part-gen Gauss–Chebyshev quadrature.
-        return BeckeRTransform(self.rmin, self.scale).transform_1d_grid(GaussChebyshev(self.points))
-
-
-class AngularGrid(GridParameters):
-    scheme: str
-
-
-class PrunedAngular(AngularGrid):
-    scheme: Literal["pruned"] = "pruned"
-    preset: Literal[
-        "coarse", "medium", "fine", "veryfine", "ultrafine",
-        "sg_0", "sg_1", "sg_2", "sg_3", "g1", "g2", "g3", "g4", "g5", "g6", "g7",
-    ] = DEFAULT_ANGULAR_PRESET
-
-
-class FixedAngular(AngularGrid):
-    scheme: Literal["fixed"] = "fixed"
-    points: int = 194
-
-    @field_validator("points")
-    @classmethod
-    def check_lebedev_size(cls, value):
-        # Reject counts that qc-grid would round up to another rule.
-        if value not in LEBEDEV_NPOINTS:
-            raise ValueError(f"Unsupported Lebedev angular point count: {value}")
-        return value
-
-
-class MolecularGrid(GridParameters):
-    radial: Annotated[ExponentialRadial | BeckeRadial, Field(discriminator="scheme")] = Field(
-        default_factory=ExponentialRadial
-    )
-    angular: Annotated[PrunedAngular | FixedAngular, Field(discriminator="scheme")] = Field(
-        default_factory=PrunedAngular
-    )
-    becke_radii: dict[int, Annotated[float, Field(gt=0)]] | None = None
-
-    def build(self, mol):
-        # Keep Becke weighting and angular orientation common across comparisons.
-        weights = BeckeWeights(order=3, radii=self.becke_radii)
-        options = dict(rgrid=self.radial.build(), aim_weights=weights, rotate=0, store=True)
-        if isinstance(self.angular, FixedAngular):
-            return MolGrid.from_size(mol.atnums, mol.atcoords, size=self.angular.points, **options)
-        return MolGrid.from_preset(mol.atnums, mol.atcoords, preset=self.angular.preset, **options)
 
 
 class output_files(controller_model):
@@ -129,7 +48,7 @@ class horton_wpart_controller(controller_model):
     method: str
     basis: str|None =None
     wfn_file: file
-    grid: MolecularGrid = MolecularGrid()
+    grid: MolecularGridSettings = Field(default_factory=MolecularGridSettings)
     hardware_setup: HardwareSettings = Field(default_factory=HardwareSettings)
     lmax: Literal[4, 5] = 4
     solver_settings: SolverSettings = Field(default_factory=SolverSettings)
@@ -137,6 +56,14 @@ class horton_wpart_controller(controller_model):
     output: output_files = output_files()
     
     solver: str | None = None
+
+    def write_example(self, output_file=None):
+        """Write the editable YAML controller with its generation metadata."""
+        destination = Path(output_file or f"{type(self).__name__}_example.yml")
+        with destination.open("w", encoding="utf-8") as stream:
+            print(generated_file_header(destination), file=stream)
+            yaml.safe_dump(self.model_dump(), stream, sort_keys=False)
+        return str(destination)
 
     @field_validator("method")
     @classmethod

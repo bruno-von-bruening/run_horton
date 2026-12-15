@@ -37,6 +37,29 @@ grid:
     preset: ultrafine
 ```
 
+Set `grid.radial.scheme` to `exponential`, `becke`, `treutler-ahlrichs` (M4),
+or `mura-knowles`. M4 and Mura–Knowles default to 200 points and a scale
+multiplier of 1.0. Both select the radial length by element. The M4 scales
+cover H through Kr. For a fixed 974-point Lebedev rule on 200 M4 radial shells,
+use this grid section in the input YAML.
+
+```yaml
+grid:
+  radial: {scheme: treutler-ahlrichs, points: 200}
+  angular: {scheme: fixed, points: 974}
+```
+
+When HORTON builds a grid from a molecule, `qcp_density_operations` checks each atom’s center, radial
+nodes and weights, and angular point count on every shell against the grid
+configuration. For pruned grids the expected counts come from the selected
+element-specific qc-grid preset.
+
+HORTON uses `qcp_density_operations` for molecular grid settings, quadrature
+construction, and electron-density evaluation. Each caller can choose its own
+defaults. A fully specified grid defines the same ordered points and weights
+for both packages. A future option is a small shared wrapper around `qc-grid`
+and `qc-gbasis` to hold the grid and basis settings.
+
 ## Threads and memory
 
 Set `num_threads: 4` under `hardware_setup` in the controller YAML to limit

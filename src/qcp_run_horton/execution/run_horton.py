@@ -13,8 +13,8 @@ from horton_part import BasisFuncHelper, GaussianISAWPart, LinearISAWPart, MBISW
 import pickle 
 
 import horton_part.core.basis as horton_basis
-from gbasis.evals.eval import evaluate_basis
-from gbasis.wrappers import from_iodata
+from qcp_density_operations.density_eval import DensityEvaluator
+from qcp_density_operations.grid_settings import MolecularGridSettings
 from iodata import load_one
 from pydantic import FilePath
 from scipy.special import gamma # for some HORTON style equation
@@ -24,7 +24,7 @@ from .util import process_mp2_and_cc_file, stamp
 
 from qcp_run_horton.util.import_helper import molecular_radial_basis, radial_atomic_basis
 from qcp_run_horton.methods import partition_method
-from qcp_run_horton.parse.controller import MolecularGrid, SolverSettings, horton_wpart_controller
+from qcp_run_horton.parse.controller import SolverSettings, horton_wpart_controller
 
 from qcp_global_utils.encoding_and_conversion.encoding import nuclear_charge_to_element_symbol, element_symbol_to_nuclear_charge, get_nshells_for_nuclear_charge
 from qcp_global_utils.environment import val_call
@@ -34,21 +34,30 @@ from qcp_global_utils.environment import val_call
 @val_call
 def prepare_grid_and_dens(
     filename: FilePath,
-    grid_settings: MolecularGrid | None = None,
+    grid_settings: MolecularGridSettings | None = None,
+    block_size: int = 10000,
 ):
     """Prepare molecular grid and density."""
     # Read the wavefunction from the validated path.
     mol = load_one(str(filename))
 
     # Specify the integration grid
-    settings = grid_settings or MolecularGrid()
-    grid = settings.build(mol)
+    grid = (grid_settings or MolecularGridSettings()).build(mol)
 
-    # Get the spin-summed density matrix
-    one_rdm = mol.one_rdms.get("post_scf", mol.one_rdms.get("scf"))
-    basis = from_iodata(mol)
-    basis_grid = evaluate_basis(basis, grid.points)
-    rho = np.einsum("ab,bp,ap->p", one_rdm, basis_grid, basis_grid, optimize=True)
+    # Prefer the correlated spin-summed matrix when evaluating the density on this grid.
+    for key in ("post_scf_ao", "post_scf", "scf"):
+        if key in mol.one_rdms:
+            evaluator = DensityEvaluator(mol, density_matrix=mol.one_rdms[key])
+            break
+    else:
+        raise ValueError("The wavefunction contains no spin-summed density matrix")
+    # Reuse the prepared evaluator while bounding the GBasis point batch.
+    if block_size < 1:
+        raise ValueError("Density block size must be positive")
+    rho = np.empty(grid.size)
+    for start in range(0, grid.size, block_size):
+        batch = slice(start, start + block_size)
+        rho[batch] = evaluator.evaluate(grid.points[batch])
     nelec = grid.integrate(rho)
     print(f"The number of electrons: {nelec}")
     print(f"Coordinates of the atoms \n {mol.atcoords}")
@@ -381,7 +390,8 @@ def _execute_horton(controller):
         staged = Path(directory) / source.name
         copyfile(source, staged)
         wavefunction = process_mp2_and_cc_file(str(staged))
-        mol, grid, rho = prepare_grid_and_dens(wavefunction, grid_settings=controller.grid)
+        mol, grid, rho = prepare_grid_and_dens(wavefunction, grid_settings=controller.grid,
+                                               block_size=controller.density_block_size or 10000)
 
         # Fit the partition and write its outputs under the same limits.
         partition = exc_partition(mol, grid, rho, method=controller.method, basis=controller.basis,

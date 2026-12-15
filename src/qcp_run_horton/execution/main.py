@@ -59,7 +59,7 @@ def write_example_file(*, method=None, basis=None, wfn_file=None, lmax=None):
     if wfn_file is not None:
         options["wfn_file"] = wfn_file
     controller = horton_wpart_controller(**horton_wpart_controller.example(**options))
-    return controller.write("horton_wpart_controller.yml")
+    return controller.write_example("horton_wpart_controller.yml")
 
 
 def main(
