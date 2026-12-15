@@ -15,9 +15,17 @@ def test_generated_grid_defaults(tmp_path, monkeypatch):
     # Generate the same editable input file as the CLI.
     monkeypatch.chdir(tmp_path)
     main(execute=False)
-    template = next(tmp_path.glob("*.yml")).read_text()
+    template = (tmp_path / "horton_wpart_controller.yml").read_text()
     settings = yaml.safe_load(template)
-    assert settings["grid"] == MolecularGridSettings().model_dump()
+    assert {"mom_file_decimals", "decimals"}.isdisjoint(settings["output"])
+    assert settings["density"]["wave_function"]["compute_hash"] is True
+    assert "# Report the FCHK content hash" in template
+    # The generated example and jobs that omit grid use the shared model defaults.
+    shared_defaults = MolecularGridSettings()
+    controller = horton_wpart_controller(method="LISA", density={"wave_function": {"wfn_file": "molecule.fchk"}})
+    assert controller.grid.model_dump() == shared_defaults.model_dump()
+    assert settings["grid"] == shared_defaults.model_dump(exclude={"becke_radii"})
+    assert "becke_radii" not in settings["grid"]
     assert {"ang_grid", "rad_grid_dens"}.isdisjoint(settings)
 
     # Selecting Becke in the controller resolves the shared radial defaults.
@@ -25,13 +33,60 @@ def test_generated_grid_defaults(tmp_path, monkeypatch):
     assert controller.grid.radial == BeckeRadial()
 
 
+def test_controller_preserves_yaml_comments(tmp_path):
+    # Annotate a generated controller file, then change a nested value through the model.
+    source = tmp_path / "example.yml"
+    horton_wpart_controller.write_example(source)
+    template = source.read_text()
+    assert "# Radial quadrature scheme" in template
+    source.write_text(template.replace("moment.mom", "moment.mom  # My output name"))
+    controller = horton_wpart_controller(str(source))
+    controller.output.moments_file = "water.mom"
+
+    # Both the default category comments and the user's note survive the write.
+    destination = tmp_path / "updated.yml"
+    controller.write(destination)
+    updated = destination.read_text()
+    assert updated.count("# Radial quadrature scheme") == 1
+    assert "# My output name" in updated
+    assert yaml.safe_load(updated)["output"]["moments_file"] == "water.mom"
+
+
+@pytest.mark.parametrize(("key", "precision"), [("mom_file_decimals", 8), ("mom_file_decimals", 0)])
+def test_explicit_moment_precision_survives_rewrite(tmp_path, key, precision):
+    # Keep explicit precision and its comment when rewriting the controller.
+    path = tmp_path / "input.yml"
+    path.write_text(f"method: ISA\ndensity: {{wave_function: {{wfn_file: h2.fchk}}}}\noutput:\n  {key}: {precision}  # ORIENT precision\n")
+    controller = horton_wpart_controller(str(path))
+    assert controller.output.mom_file_decimals == precision
+    controller.write(path)
+    rewritten = path.read_text()
+    assert "# ORIENT precision" in rewritten
+    output = yaml.safe_load(rewritten)["output"]
+    assert output["mom_file_decimals"] == precision and "decimals" not in output
+
+
+def test_becke_radii_override_survives_rewrite(tmp_path):
+    # A custom grid radius remains editable and an old empty setting drops out.
+    path = tmp_path / "input.yml"
+    path.write_text("method: ISA\ndensity: {wave_function: {wfn_file: h2.fchk}}\ngrid:\n  becke_radii: {1: 0.8}  # hydrogen\n")
+    controller = horton_wpart_controller(str(path))
+    controller.write(path)
+    assert "# hydrogen" in path.read_text()
+    assert horton_wpart_controller(str(path)).grid.becke_radii == {1: 0.8}
+
+    controller.grid.becke_radii = None
+    controller.write(path)
+    assert "becke_radii" not in yaml.safe_load(path.read_text())["grid"]
+
+
 def test_nested_grid_from_yaml(tmp_path, monkeypatch, capsys):
     # Run H2 with 100 Becke radial shells and 302 Lebedev points per shell.
     wfn = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     grid = {"radial": {"scheme": "becke", "points": 100}, "angular": {"scheme": "fixed", "points": 302}}
     monkeypatch.chdir(tmp_path)
-    Path("input.yaml").write_text(yaml.safe_dump(dict(method="MBIS", density={"wave_function": {"wfn_file": str(wfn)}}, grid=grid)))
-    main("input.yaml")
+    Path("input.yml").write_text(yaml.safe_dump(dict(method="MBIS", density={"wave_function": {"wfn_file": str(wfn)}}, grid=grid)))
+    main("input.yml")
     assert "Grid size of molecular grid: 60400" in capsys.readouterr().out
 
 

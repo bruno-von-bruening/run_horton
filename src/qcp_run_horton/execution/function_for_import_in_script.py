@@ -4,6 +4,7 @@
 import contextlib
 from types import SimpleNamespace
 import gzip
+import hashlib
 import logging
 import lzma
 import pathlib
@@ -508,11 +509,22 @@ def partition_workflow():
     timer = Timer()
     with threadpoolctl.threadpool_limits(limits=part_settings["hardware_setup"]["num_threads"]):
         # The FCHK supplies the molecule for both density paths.
+        wavefunction = dict(density_settings["wave_function"])
+        wavefunction_path = script_directory / wavefunction["wfn_file"]
         with timer.time("Loading wavefunction"):
-            mol = iodata.load_one(str(script_directory / density_settings["wave_function"]["wfn_file"]))
+            mol = iodata.load_one(str(wavefunction_path))
+
+        # Record the original archive and hash the FCHK contents used by the job.
+        wavefunction["wfn_file"] = reproducibility_settings.get("wavefunction_archive", wavefunction["wfn_file"])
+        if wavefunction["compute_hash"]:
+            with timer.time("Hashing wavefunction input"), wavefunction_path.open("rb") as stream:
+                digest = hashlib.sha256()
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+                wavefunction["wfn_file_hash"] = digest.hexdigest()
 
         # Load density (usually should be provided but included _compute_density for reprodubility)
-        sources = dict(density_settings, density_file=None)
+        sources = dict(density_settings, wave_function=wavefunction, density_file=None)
         result_files = dict(output_files)
         for filename in result_files.values():
             pathlib.Path(filename).parent.mkdir(parents=True, exist_ok=True)

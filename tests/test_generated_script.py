@@ -207,7 +207,7 @@ def test_standalone_script(tmp_path, monkeypatch, method):
     # Move the standalone script and launch it from the results directory.
     job_directory = tmp_path / "job"
     job_directory.mkdir()
-    inputs = script.with_name(script.name + ".inputs")
+    inputs = script.with_name("tmp.files")
     inputs.rename(job_directory / inputs.name)
     script = script.rename(job_directory / script.name)
 
@@ -249,7 +249,10 @@ def test_standalone_script(tmp_path, monkeypatch, method):
     stored_settings = deepcopy(raw["settings"])
     hashes = stored_settings["reproducibility"]["checkpoint_hashes"]
     assert hashes["fchk_sha256"] == sha256(wfn.read_bytes()).hexdigest()
-    assert stored_settings["density"]["wave_function"] == source["density"]["wave_function"]
+    expected_wavefunction = dict(source["density"]["wave_function"])
+    if expected_wavefunction["compute_hash"]:
+        expected_wavefunction["wfn_file_hash"] = hashes["fchk_sha256"]
+    assert stored_settings["density"]["wave_function"] == expected_wavefunction
     assert stored_settings["density"]["density_file"] == raw["files"]["density"]
     if method == "LISA":
         custom_basis = stored_settings.pop("custom_basis_data")

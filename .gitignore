@@ -9,6 +9,7 @@ dist/
 /set2_11_avqz/
 **.egg-info/
 tests/basic_tests/*
+!tests/basic_tests/test_compressed_wavefunction.py
 !tests/basic_tests/test_global_cvxopt.py
 !tests/basic_tests/*/*.sh
 tests/open-shell/*
@@ -64,6 +65,7 @@ horton_wpart_controller.yml
 !src/**/*_script.py
 !test_*_script.py
 *.py.inputs/
+tmp.files/
 kld_history.yml
 kld_derivatives.yml
 coefficient_history.yml

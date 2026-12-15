@@ -1,4 +1,5 @@
 """Execute the standalone reproduction file for a small molecular calculation."""
+import lzma
 import os
 from pathlib import Path
 import subprocess
@@ -123,6 +124,11 @@ def test_wrapper_exports_from_saved_results(tmp_path, keep):
     root = Path(__file__).resolve().parents[1]
     wave = tmp_path / "hydrogen.fchk"
     copyfile(root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk", wave)
+    if not keep:
+        archive = tmp_path / "H2 example.fchk.xz"
+        archive.write_bytes(lzma.compress(wave.read_bytes()))
+        wave.unlink()
+        wave = archive
     config = dict(method="LISA", basis="gbasis0", lmax=5, density={"wave_function": {"wfn_file": wave.name}}, output={"horton_atomic_moments": True},
                   hardware_setup={"num_threads": 1})
     config["density"]["keep_density"] = keep
@@ -140,13 +146,18 @@ def test_wrapper_exports_from_saved_results(tmp_path, keep):
     midpoint = np.mean(stockholder.centers, axis=0)
     np.testing.assert_allclose(stockholder.partition_weights(midpoint), [0.5, 0.5], atol=1e-5)
 
-    # The default removes only the generated NPZ. The saved script can still replay.
-    archives = list((tmp_path / "job_script.py.inputs").glob("*.npz"))
+    # The original input survives cleanup. Replay can restore its plain copy from the archive.
+    archives = list((tmp_path / "tmp.files").glob("*.npz"))
     assert len(archives) == int(keep)
     assert ("density" in files) == keep
     if keep:
         assert archives == [Path(files["density"])]
     else:
+        assert wave.is_file()
+        assert not (tmp_path / "tmp.files").exists()
+        header = (tmp_path / "job_script.py").read_text().splitlines()
+        restore = next(line.removeprefix("# ") for line in header if line.startswith("# mkdir -p tmp.files"))
+        subprocess.run(["sh", "-c", restore], cwd=tmp_path, check=True)
         replay = tmp_path / "replay"
         replay.mkdir()
         subprocess.run([sys.executable, tmp_path / "job_script.py"], cwd=replay, env=env, check=True)

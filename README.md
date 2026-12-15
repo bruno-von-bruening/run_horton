@@ -18,7 +18,7 @@ See the [installation guide](install/INSTALL.md) to update an existing environme
 # Standalone partition jobs
 
 Run `run_horton_wpart.py input.yml` to write `input_script.py` beside the
-controller and its evaluated grid and density under `input_script.py.inputs/`.
+controller and its evaluated grid and density under `tmp.files/`.
 Use `--script-name partition.py` to choose another filename. Run
 `python input_script.py` to reproduce the default job. The generated script records the
 installed package versions and accepts `density_drop = None` to reproduce
@@ -47,6 +47,11 @@ weights, saves the full-precision Cartesian `DistributedMultipoleMoments` model 
 `own_eval_mom.yml`, and uses it for re-export after density cleanup. Its tensors use
 the QCP Stone normalization and retain their traces.
 
+For a compressed FCHK the wrapper unpacks a plain copy in `tmp.files/`.
+A successful execution removes that copy. The generated script header gives
+the command to restore it from the original archive for standalone replay.
+Generating a script without executing it leaves the prepared inputs in place.
+
 Running the wrapper with `--exc` automatically writes the ORIENT site moments
 to `moment.mom` and the QCP stockholder solution to `results_supp/solution.yml`. Set
 `output.moments_file` and `output.solution_file` to change their names.
@@ -58,11 +63,16 @@ To reuse an existing checkpoint, set `density.wave_function` to the FCHK and
 The wrapper verifies the source and grid before writing the job.
 
 # How to Run
+
+Generate an editable controller, then run it from its YAML file.
+
+```sh
+run_horton_wpart.py --example --wfn molecule.fchk
+run_horton_wpart.py horton_wpart_controller.yml --exc
 ```
-    # activate the environment and run at any place (just provide valide path to fchk)
-    run_horton_wpart.py --example --wfn molecule.fchk
-    run_horton_wpart.py horton_wpart_controller.yml --exc
-```
+
+Use `--method`, `--basis`, `--wfn`, and `--lmax` with
+`--example`. For an existing controller, edit those settings in YAML.
 
 Generated input YAML uses the `ultrafine` angular preset, which selects the
 Lebedev point count for each element and shell. The default grid is:
@@ -171,3 +181,108 @@ Use `--basis gbasis0` for HORTON-Part’s built-in GISA Gaussian basis. Omitting
 The package includes the CamCASP-derived radial basis `set2-11-ravqz`.
 Select it in the controller with `basis: set2-11-ravqz`.
 See the [basis notes](basis/BASIS.md) for element coverage, local overrides, and the CamCASP comparison test.
+
+## Generate a standalone HORTON-Part job
+
+Running `run_horton_wpart.py` with no arguments prints help. Use
+`run_horton_wpart.py --example` to write `horton_wpart_controller.yml` in the current directory.
+Set its wavefunction path and calculation settings, then run:
+
+```sh
+run_horton_wpart.py input.yml
+python input_script.py
+```
+
+By default, the script is written beside the input YAML. For example,
+`horton_wpart_controller.yml` generates `horton_wpart_script.py`, and
+`input.yml` generates `input_script.py`. Add `--exc` to run it immediately.
+The script begins with editable Python literals for `part_settings`, `grid_settings`,
+`density_settings`, and `output_files`. For a custom LISA or GISA basis,
+`part_settings["custom_basis_data"]` holds the orders, exponents, and initial
+populations for the elements present in the wavefunction. Each basis list fits
+on one line in the script and the results YAML. A shared initial population is
+written once per element. Set `initials=0.1` to give every function that initial population, or
+use a float for a single element, such as `initials={1: 0.1, 8: [0.2, 0.3]}`.
+It runs with HORTON-Part and `qcp_density_operations`. Edit `density_settings["wave_function"]["wfn_file"]`
+when moving the job. A relative wavefunction path resolves against the script directory.
+Output paths are relative to the directory where the script runs unless absolute.
+
+## Evaluated density checkpoints
+
+```yaml
+density:
+  wave_function: molecule.fchk.xz
+  density_file: null
+  keep_density: false
+  clean_if_failed: false
+```
+
+A wavefunction-only job evaluates the density with `qcp_density_operations` and writes
+`tmp.density-<FCHK hash prefix>-<unique suffix>.npz` in the working directory before
+starting the fit. The log gives the absolute path. Enable `keep_density` to retain it
+after success. Exceptions, failed postprocessing, and unconverged fits preserve a
+completed checkpoint by default. On failure, `clean_if_failed: true` takes precedence.
+The results manifest lists retained files under `files.density`.
+
+To reuse a checkpoint, set `density.density_file` to its path. The runner skips
+wavefunction parsing and density evaluation. If `wave_function` is also supplied,
+the SHA-256 of its **uncompressed contents** must match the digest in the archive.
+Both input paths resolve relative to the YAML file. A supplied density is always
+preserved.
+To suppress reporting the FCHK hash and its timing in the results manifest,
+use `wave_function: {wfn_file: molecule.fchk, compute_hash: false}` under `density`.
+Checkpoint creation and verification always use the content digest.
+
+When a job specifies `grid`, its normalized settings, including defaults, must match
+`grid_config_sha256` in the density archive. The results manifest records the matching
+digest as `grid_config_sha256`. Omit `grid` to use the saved quadrature.
+The runner reconstructs HORTON's atomic grids and verifies their points, weights and
+shells against the stored arrays and `grid_sha256`. Native HORTON `part-gen` archives
+without provenance can be used as the sole input with `grid` omitted.
+
+The NPZ holds ordinary numeric arrays in HORTON's `part-gen` layout, including
+`density`, `points` (bohr), `weights` (bohr³), `aim_weights`, atomic numbers and
+coordinates, and each atom's radial quadrature and shell boundaries. The
+`provenance_yaml` entry holds the validated grid, both grid hashes, the FCHK
+content hash, the evaluator package's version and Python source SHA-256, and the
+installed versions of QC-Grid, QC-IOData and QC-GBasis.
+
+```python
+import numpy as np
+
+with np.load("density-r300-a302.npz", allow_pickle=False) as data:
+    print(data["provenance_yaml"].item())
+    print(data["density"].shape, data["weights"] @ data["density"])
+```
+
+With `horton_atomic_moments: true` under `output`, the script writes atomic charges, Cartesian moments and real spherical moments to
+`results_supp/<method>_Hortons_atomic_grid_evaluation.yml`. The `convention` entry specifies the site origin,
+units and component order for both arrays. The order lists use one line per rank.
+For example, the spherical dipoles are `Q_10c, Q_11c, Q_11s`, and the Cartesian
+quadrupoles are `xx, xy, xz, yy, yz, zz`. Each label indexes the corresponding
+value in every site's array. The wrapper writes the configured
+ORIENT `.mom` file after `--exc`. If you ran the generated Python file separately,
+run `run_horton_wpart.py input.yml --postprocess` in the results directory.
+
+For LISA, GISA, and MBIS, the standalone job writes `results_supp/<method>_weights.yml` with atomic numbers,
+coordinates in bohr, and HORTON-Part-style `bs_info_0`, `bs_info_1`, … tables.
+Each row holds a primitive's radial order, exponent, and fitted population.
+Postprocessing converts these tables into the configured `solution_file`
+(default `results_supp/solution.yml`). Each site records `initial_coefficients` and
+`final_coefficients`. The top-level `converged` flag is true when the last
+outer iteration met the HORTON-Part convergence threshold. To evaluate stockholder weights at a point in bohr:
+
+```python
+from qcp_objects.objects.isa import Stockholder_Partitioning
+
+stockholder = Stockholder_Partitioning.from_file("results_supp/solution.yml")
+weights = stockholder.partition_weights([0.0, 0.0, 0.0])
+```
+
+The `output.results_file` setting names the results manifest and defaults to
+`store_results.yml`. It records the resolved calculation settings and the paths of
+the files produced. Postprocessing adds the ORIENT and stockholder file paths.
+The top-level `hash_of_config_file` is a SHA-256 digest of the validated input
+options, including defaults and output settings. Comments,
+formatting, and YAML key order do not affect it. `qcp_run_horton_version` records
+the generator's `run_horton_wpart.py --version` value.
