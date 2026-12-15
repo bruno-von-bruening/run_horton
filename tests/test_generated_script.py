@@ -66,7 +66,7 @@ def test_horton_atomic_moments_opt_in(tmp_path, monkeypatch):
         assert ("partition.fit_coefficients()" in script) == (not enabled)
         assert ("partition.do_partitioning()" in script) == enabled
         assert ("multipoles" in files) == enabled
-        assert Path("LISA_Hortons_atomic_grid_evaluation.yml").is_file() == enabled
+        assert Path("results_supp/LISA_Hortons_atomic_grid_evaluation.yml").is_file() == enabled
         assert ("Computing atomic charges and moments" in manifest["timings"]) == enabled
         exports.append([Path(files[key]).read_bytes() for key in ("aim_moments", "moments", "solution")])
     assert exports[0] == exports[1]
@@ -165,7 +165,7 @@ def test_standalone_script(tmp_path, monkeypatch, method):
     settings = dict(method=method, basis="set2-11-ravqz" if method == "LISA" else None, density={"wave_function": {"wfn_file": str(wfn)}}, lmax=5,
                     output={"horton_atomic_moments": True, "moments_file": "hydrogen.mom", "kld_history_file": "iterations.dat",
                             "results_file": "hydrogen_results.yml"})
-    solution_file = "solution.yml"
+    solution_file = "results_supp/solution.yml" if method == "LISA" else "solution.yml"
     if method == "MBIS":
         settings["output"]["solution_file"] = solution_file
         settings["density"]["wave_function"]["compute_hash"] = False
@@ -271,7 +271,7 @@ def test_standalone_script(tmp_path, monkeypatch, method):
     assert not Path("results.json").exists()
     assert not Path("hydrogen.mom").exists()
     assert not Path(solution_file).exists()
-    multipoles = Path(f"{method}_Hortons_atomic_grid_evaluation.yml").read_text()
+    multipoles = Path(raw["files"]["multipoles"]).read_text()
     data = yaml.safe_load(multipoles)
     assert [len(site["cartesian"]) for site in data["sites"]] == [56, 56]
     cartesian = data["convention"]["cartesian_order"]
@@ -297,12 +297,13 @@ def test_standalone_script(tmp_path, monkeypatch, method):
     assert processed["settings"] == raw["settings"]
     exports = dict(moments="hydrogen.mom", aim_moments="own_eval_mom.yml", solution=solution_file)
     if method == "LISA":
-        exports["kld_derivatives"] = "kld_derivatives.yml"
+        exports["kld_derivatives"] = "results_supp/kld_derivatives.yml"
+        exports["coefficient_history"] = raw["files"]["coefficient_history"] + ".xz"
     assert processed["files"] == {**raw["files"], **exports}
     assert "Rank 5" in Path("hydrogen.mom").read_text()
 
     # Compare the serialized QCP object to HORTON's normalized primitive densities.
-    native = yaml.safe_load(Path(f"{method}_weights.yml").read_text())
+    native = yaml.safe_load(Path(raw["files"]["weights"]).read_text())
     points = np.array([[0.2, 0.1, 0.0], [0.1, 0.1, 1.2]])
     densities = []
     for i, center in enumerate(native["coordinates"]):

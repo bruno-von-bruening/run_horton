@@ -102,8 +102,8 @@ class output_files(controller_model):
         default=DEFAULT_MOMENT_DECIMALS, strict=True, ge=0,
         description="Decimal places for ORIENT moments. Site coordinates use at least 10 decimal places.",
     )
-    solution_file: str='solution.yml'
-    kld_history_file: str='kld_history.yml'
+    solution_file: str='results_supp/solution.yml'
+    kld_history_file: str='results_supp/kld_history.yml'
     __example_values__={}
 
     @classmethod
@@ -223,6 +223,7 @@ class horton_wpart_controller(controller_model):
 
         # Add model defaults to the annotated document.
         writer = YAML()
+        writer.indent(mapping=4, sequence=4, offset=2)
         destination = output_file or f"{type(self).__name__}.yml"
         document = self._yaml_document
         if document is None:

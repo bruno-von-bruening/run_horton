@@ -17,3 +17,13 @@ translation with qcp_objects, multiply each rank by its Stone factor
 `(2l - 1)!! / l!` and request `keep_traces=True`. Divide by that factor to
 compare the translated result to a primitive Cartesian density integral.
 
+## Persisting sampled molecular density
+
+qcpAPI currently passes the sampled density from Horton to KLD within a single
+joined run. A future density object could store the checkpoint with its
+wavefunction and exact grid identifiers so an independent KLD job could reuse it.
+The object could also record the resource usage of creating the checkpoint.
+
+Horton writes phase measurements to `results_supp/density_resources.yml` and
+`results_supp/main-run_ressources.yml`. The density report marks cached work as
+reused. qcpAPI's run summary uses the separately measured whole-run report.

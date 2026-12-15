@@ -41,14 +41,14 @@ Both write their results in the current working directory. Relative input paths
 and the default script location are resolved against the controller's directory.
 The Python call returns the generated script path.
 
-HORTON's atomic-grid moments are saved in `<method>_Hortons_atomic_grid_evaluation.yml`.
+Set `horton_atomic_moments: true` under `output` to also save HORTON's atomic-grid charges and moments in `results_supp/<method>_Hortons_atomic_grid_evaluation.yml`.
 The wrapper integrates the AIM densities on the shared molecular grid using the fitted
 weights, saves the full-precision Cartesian `DistributedMultipoleMoments` model in
 `own_eval_mom.yml`, and uses it for re-export after density cleanup. Its tensors use
 the QCP Stone normalization and retain their traces.
 
 Running the wrapper with `--exc` automatically writes the ORIENT site moments
-to `moment.mom` and the QCP stockholder solution to `solution.yml`. Set
+to `moment.mom` and the QCP stockholder solution to `results_supp/solution.yml`. Set
 `output.moments_file` and `output.solution_file` to change their names.
 After a standalone run, `run_horton_wpart.py input.yml --postprocess` exports
 both files from the saved results without repeating the partition.
@@ -138,6 +138,27 @@ LISA and MBIS calculate through rank four by default. Use `--lmax 5` or
 set `lmax: 5` in the input YAML to include atomic 32-poles. The CLI value
 overrides the YAML setting. Each atom gains 11 real spherical components
 in the `.mom` file and 21 Cartesian components in `<method>_moments.txt`.
+
+For `global-cvxopt_custom` and `global-sc-cvxopt_custom`, follow `output.kld_history_file`
+(default `results_supp/kld_history.yml`) during the fit. The comment on the latest line gives
+the solver phase, iteration, weight row and molecular KLD at those weights.
+The numeric column retains the KLD at the start of each completed update for
+existing `numpy.loadtxt` readers. Trial steps and repeated Hessian requests
+do not add rows.
+
+The custom solver writes the initial coefficients and accepted iterates to
+`results_supp/coefficient_history.yml` during the fit. Row zero in the KLD
+log refers to the initial coefficients. Row one is the first iteration.
+The wrapper compresses the completed history and records its path in
+`store_results.yml`. Read the final coefficients with
+
+```python
+import lzma
+import yaml
+
+with lzma.open("results_supp/coefficient_history.yml.xz", "rt") as stream:
+    coefficients = yaml.safe_load(stream)["final_coefficients"]
+```
 
 ## LISA pro-atom basis sets
 

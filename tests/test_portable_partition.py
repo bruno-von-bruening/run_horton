@@ -32,7 +32,7 @@ def test_portable_partition(tmp_path, method):
         "            raise ImportError(name)\nsys.meta_path.insert(0, Block())\n")
     subprocess.run([sys.executable, "partition.py"], cwd=tmp_path, env=dict(env, PYTHONPATH=str(guard)), check=True)
     assert not (tmp_path / "moment.mom").exists()
-    assert not (tmp_path / "solution.yml").exists()
+    assert not (tmp_path / "results_supp/solution.yml").exists()
     results = yaml.safe_load((tmp_path / "store_results.yml").read_text())
     moments = yaml.safe_load((tmp_path / results["files"]["multipoles"]).read_text())
     assert len(moments["sites"]) == 2
@@ -131,7 +131,7 @@ def test_wrapper_exports_from_saved_results(tmp_path, keep):
     env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(root / "src"), os.environ.get("PYTHONPATH", ""))))
     subprocess.run([*cli, "--exc"], cwd=tmp_path, env=env, check=True)
     files = yaml.safe_load((tmp_path / "store_results.yml").read_text())["files"]
-    assert (files["moments"], files["solution"]) == ("moment.mom", "solution.yml")
+    assert (files["moments"], files["solution"]) == ("moment.mom", "results_supp/solution.yml")
     orient = DistributedMultipoleMoments(tmp_path / files["moments"])
     assert orient.max_rank == 5 and len(orient.atom_types) == 2
     stockholder = Stockholder_Partitioning.from_file(tmp_path / files["solution"])

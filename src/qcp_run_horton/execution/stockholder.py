@@ -4,13 +4,14 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
 from itertools import islice
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryFile
 import time
 import warnings
 
 import cvxopt
 import horton_part
 import numpy as np
+import yaml
 from horton_part.core.cache import just_once
 from horton_part.utils import check_pro_atom_parameters
 from scipy.linalg.blas import dsyrk
@@ -140,24 +141,28 @@ class GaussianOverlapScreen:
 class GlobalKLDHistory:
     """Record scored coefficients without retaining a molecular grid per iterate."""
 
-    def __init__(self, filename=None):
+    def __init__(self, filename=None, coefficient_file=None):
         self.path = Path(filename).absolute() if filename else None
-        self.weights_path = Path(str(self.path) + ".weights.bin") if self.path else None
+        self.coefficient_path = Path(coefficient_file) if coefficient_file else (
+            self.path.with_name("coefficient_history.yml") if self.path else None)
+        if self.path and self.coefficient_path.resolve() == self.path:
+            raise ValueError("KLD history and coefficient history require different filenames")
+        self._rows = TemporaryFile() if self.path else None
         self.klds = []
         self.in_memory = []
         self.last = None
 
     def _write_weights(self, coefficients, first):
-        data = np.asarray(coefficients, dtype="<f8").tobytes()
-        if first:
-            # Replace the old inode so readers of a finished run keep a valid mapping.
-            with TemporaryDirectory(dir=self.weights_path.parent) as directory:
-                staging = Path(directory) / "weights.bin"
-                staging.write_bytes(data)
-                staging.replace(self.weights_path)
-        else:
-            with self.weights_path.open("ab") as weights:
-                weights.write(data)
+        # HORTON can memory-map the trajectory without another permanent result file.
+        self._rows.write(np.asarray(coefficients, dtype="<f8").tobytes())
+        vector = yaml.safe_dump(coefficients.tolist(), default_flow_style=True, width=float("inf")).strip()
+        with self.coefficient_path.open("w" if first else "a", encoding="utf-8") as stream:
+            if first:
+                stream.write(f"initial_coefficients: {vector}\n")
+            else:
+                if len(self.klds) == 1:
+                    stream.write("iteration_coefficients:\n")
+                stream.write(f"    - {vector}\n")
 
     def record(self, phase, step, coefficients, kld):
         # CVXOPT starts from the SC endpoint. Both phase labels refer to the same weight row.
@@ -173,8 +178,8 @@ class GlobalKLDHistory:
                 self._write_weights(coefficients, first)
             with self.path.open("w" if first else "a", encoding="utf-8") as stream:
                 if first:
-                    stream.write(f"# KLD at start of each update. Weights: {self.weights_path.name}, "
-                                 f"{len(coefficients)} little-endian float64 per row, in atom/shell order.\n")
+                    stream.write(f"# KLD at start of each update. Coefficient rows in {self.coefficient_path.name}: "
+                                 "row 0 is the initial guess, then one row per update.\n")
                 previous = f"{self.klds[-1]:.12f} " if step else ""
                 if previous and self.path.suffix.lower() in (".yml", ".yaml"):
                     previous = "- " + previous
@@ -190,8 +195,14 @@ class GlobalKLDHistory:
     def publish(self, part):
         # HORTON pairs each source entropy with the coefficients after the update.
         if self.path:
-            rows = np.memmap(self.weights_path, dtype="<f8", mode="r",
-                             shape=(len(self.klds), len(self.last)))
+            vector = yaml.safe_dump(self.last.tolist(), default_flow_style=True, width=float("inf")).strip()
+            with self.coefficient_path.open("a", encoding="utf-8") as stream:
+                if len(self.klds) == 1:
+                    stream.write("iteration_coefficients: []\n")
+                stream.write(f"final_coefficients: {vector}\n")
+            self._rows.flush()
+            rows = np.memmap(self._rows, dtype="<f8", mode="r", shape=(len(self.klds), len(self.last)))
+            self._rows.close()
             part.live_kld_history = self
         else:
             rows = self.in_memory
@@ -203,12 +214,13 @@ class GlobalKLDHistory:
 class CheckedGlobalLinearISAWPart(StockholderTailCheck, horton_part.GlobalLinearISAWPart):
     """Global LISA with a KL domain check and assigned-density diagnostics."""
 
-    def __init__(self, *args, overlap_screening_cutoff=1e-20, kld_history_file=None, **kwargs):
+    def __init__(self, *args, overlap_screening_cutoff=1e-20, kld_history_file=None, coefficient_history_file=None, **kwargs):
         # Zero requests the complete Hessian. Normalized overlaps are dimensionless.
         if not np.isfinite(overlap_screening_cutoff) or not 0. <= overlap_screening_cutoff <= 1.:
             raise ValueError("overlap_screening_cutoff must be between 0 and 1")
         self.overlap_screening_cutoff = overlap_screening_cutoff
         self.kld_history_file = kld_history_file
+        self.coefficient_history_file = coefficient_history_file
         super().__init__(*args, **kwargs)
 
     def _finalize_propars(self):
@@ -281,7 +293,7 @@ class CheckedGlobalLinearISAWPart(StockholderTailCheck, horton_part.GlobalLinear
         initial = self.propars.copy() if initial is None else initial.copy()
         size = len(initial)
         if history is None:
-            history = GlobalKLDHistory(self.kld_history_file)
+            history = GlobalKLDHistory(self.kld_history_file, getattr(self, "coefficient_history_file", None))
         iteration = -1
         evaluations = [0, 0]
         reused = [0, 0]
@@ -511,7 +523,7 @@ class BlockedGlobalLinearISAWPart(CheckedGlobalLinearISAWPart):
             raise ValueError("kld_threshold must be finite and positive")
         if isinstance(patience, bool) or not isinstance(patience, (int, np.integer)) or patience < 1:
             raise ValueError("patience must be a positive integer")
-        history = GlobalKLDHistory(self.kld_history_file)
+        history = GlobalKLDHistory(self.kld_history_file, getattr(self, "coefficient_history_file", None))
         start = self._sc_warmup(kld_threshold, patience, history)
 
         # Publish the combined history only after CVXOPT meets its own convergence criteria.

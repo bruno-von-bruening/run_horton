@@ -92,6 +92,6 @@ def test_lisa_basis_calculation(basis, shell_count, tmp_path, monkeypatch):
     # Verify the default solver and the requested radial expansion for both atoms.
     manifest = yaml.safe_load((tmp_path / "store_results.yml").read_text())
     assert manifest["settings"]["solver"] == "cvxopt"
-    solution = yaml.safe_load((tmp_path / "solution.yml").read_text())
+    solution = yaml.safe_load((tmp_path / "results_supp/solution.yml").read_text())
     assert solution["atom_types"] == ["H", "H"]
     assert [len(site["final_coefficients"]) for site in solution["basis_expansions"]] == [shell_count] * 2

@@ -331,6 +331,7 @@ def write_results_manifest(filename, results):
     manifest = ruamel.yaml.comments.CommentedMap(results)
     manifest.yaml_add_eol_comment("SHA-256 of the validated input configuration.", key="hash_of_config_file")
     writer = ruamel.yaml.YAML()
+    writer.indent(mapping=4, sequence=4, offset=2)
     # Keep scientific-notation settings numeric in both PyYAML and ruamel.yaml.
     writer.version = (1, 1)
     writer.width = 2**31 - 1
@@ -348,7 +349,7 @@ def inline_basis_lists(value):
 
 def write_component_order(stream, key, kind, lmax):
     # Keep the labels in a flat YAML list with one annotated line per rank.
-    stream.write(f"  {key}: [\n")
+    stream.write(f"    {key}: [\n")
     for rank in range(lmax + 1):
         indices = grid.utils.generate_orders_horton_order(rank, kind)
         if kind == "pure":
@@ -356,8 +357,8 @@ def write_component_order(stream, key, kind, lmax):
         else:
             labels = ["x" * nx + "y" * ny + "z" * nz or "charge" for nx, ny, nz in indices]
         row = ", ".join(f"'{label}'" for label in labels)
-        stream.write(f"    {row},  # rank {rank}\n")
-    stream.write("  ]\n")
+        stream.write(f"        {row},  # rank {rank}\n")
+    stream.write("    ]\n")
 
 def write_distributed_multipoles(partition, method, filename):
     # Define the units, origin, and notation shared by all sites.
@@ -385,10 +386,10 @@ def write_distributed_multipoles(partition, method, filename):
     # Write both component lists under convention, followed by the full-precision site data.
     with pathlib.Path(filename).open("w", encoding="utf-8") as stream:
         header = dict(method=method, lmax=partition.lmax, convention=convention)
-        yaml.safe_dump(header, stream, sort_keys=False)
+        yaml.safe_dump(header, stream, sort_keys=False, indent=4)
         write_component_order(stream, "spherical_order", "pure", partition.lmax)
         write_component_order(stream, "cartesian_order", "cartesian", partition.lmax)
-        yaml.safe_dump({"sites": sites}, stream, sort_keys=False)
+        yaml.safe_dump({"sites": sites}, stream, sort_keys=False, indent=4)
 
 
 def fitted_shells(partition, number, fitted):
@@ -513,6 +514,8 @@ def partition_workflow():
         # Load density (usually should be provided but included _compute_density for reprodubility)
         sources = dict(density_settings, density_file=None)
         result_files = dict(output_files)
+        for filename in result_files.values():
+            pathlib.Path(filename).parent.mkdir(parents=True, exist_ok=True)
         if density_drop is None:
             sampled = _compute_density(mol)
         else:

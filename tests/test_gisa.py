@@ -1,4 +1,3 @@
-import json
 import runpy
 import sys
 from pathlib import Path
@@ -28,7 +27,7 @@ def test_gisa_cli(tmp_path, monkeypatch):
         # Verify the basis size, default solver and one electron on each H atom.
         config = yaml.safe_load(Path("horton_wpart_controller.yml").read_text())
         assert config["solver"] == "quadprog"
-        solution = yaml.safe_load(Path("solution.yml").read_text())
+        solution = yaml.safe_load(Path("results_supp/solution.yml").read_text())
         populations = np.array([site["final_coefficients"] for site in solution["basis_expansions"]])
         assert populations.shape == (2, shells)
         np.testing.assert_allclose(populations.sum(axis=1), 1, atol=1e-4)

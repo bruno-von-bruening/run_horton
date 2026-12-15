@@ -104,11 +104,13 @@ def prepare_script(controller, filename, *, config_metadata=None, input_director
     # Separate the partition parameters, validated grid and standalone job paths.
     settings.pop("grid")
     output_files = dict(kld_history=controller.output.kld_history_file,
-                        weights=f"{controller.method}_weights.yml",
+                        weights=f"results_supp/{controller.method}_weights.yml",
                         store_results=controller.output.results_file)
 
+    if method == "LISA":
+        output_files["coefficient_history"] = "results_supp/coefficient_history.yml"
     if controller.output.horton_atomic_moments:
-        output_files["multipoles"] = f"{controller.method}_Hortons_atomic_grid_evaluation.yml"
+        output_files["multipoles"] = f"results_supp/{controller.method}_Hortons_atomic_grid_evaluation.yml"
 
     # Render only the code reached by this calculation.
     if config_metadata is None:
@@ -172,6 +174,8 @@ def partition_setup(method, settings):
                         'overlap_screening_cutoff=part_settings["overlap_screening_cutoff"]',
                         'sc_warmup=part_settings.get("sc_warmup")',
                         'kld_history_file=output_files["kld_history"]'])
+        if solver in ("global-cvxopt_custom", "global-sc-cvxopt_custom"):
+            options.append('coefficient_history_file=output_files["coefficient_history"]')
     elif method in ("GISA", "MBIS"):
         base = getattr(stockholder, selected).__bases__[1].__name__
         helpers[helpers.index(mixin)] = mixin.replace(
@@ -206,7 +210,7 @@ def result_helpers(method, settings, horton_atomic_moments):
 
     if method == "ISA":
         helpers.append(getsource(isa_radial_data))
-        lines.append('        pathlib.Path(result_files["weights"]).write_text(yaml.safe_dump(isa_radial_data(partition), sort_keys=False))')
+        lines.append('        pathlib.Path(result_files["weights"]).write_text(yaml.safe_dump(isa_radial_data(partition), sort_keys=False, indent=4))')
     else:
         weights = getsource(runtime.horton_weight_data)
         columns = ("populations, exponents = fitted.reshape(-1, 2).T\n        orders = np.ones_like(exponents)"
@@ -220,22 +224,15 @@ def result_helpers(method, settings, horton_atomic_moments):
                      else 'bool(partition["change"] < partition._threshold)')
         helpers.append(weights.replace("initial_coefficients(partition, i)", initial + ".tolist()")
                               .replace("partition_converged(partition)", converged))
-        lines.append('        pathlib.Path(result_files["weights"]).write_text(yaml.safe_dump(horton_weight_data(partition), sort_keys=False))')
+        lines.append('        pathlib.Path(result_files["weights"]).write_text(yaml.safe_dump(horton_weight_data(partition), sort_keys=False, indent=4))')
 
-    # Only the live CVXOPT histories can already have a weights file on disk.
-    save_history = 'pathlib.Path(result_files["kld_history"]).write_text(yaml.safe_dump([float(x) for x in partition.history_entropies]))'
-    if method == "LISA" and settings["solver"] in ("global-cvxopt_custom", "global-sc-cvxopt_custom"):
-        lines.extend(['        history = getattr(partition, "live_kld_history", None)',
-                      '        if history is None:', '            ' + save_history, '        else:',
-                      '            result_files["iteration_weights"] = str(history.weights_path)'])
-    else:
-        lines.append('        ' + save_history)
-
-    if method == "LISA":
-        helpers.append(getsource(write_coefficient_history))
-        lines.extend(['        result_files["coefficient_history"] = "coefficient_history.yml"',
-                      '        write_coefficient_history(result_files["coefficient_history"], partition.initial_propars_modified,',
-                      '                                  partition.history_propars, partition["propars"])'])
+    # Custom CVXOPT streams both histories as it fits. Other solvers publish HORTON's recorded rows.
+    if not (method == "LISA" and settings["solver"] in ("global-cvxopt_custom", "global-sc-cvxopt_custom")):
+        lines.append('        pathlib.Path(result_files["kld_history"]).write_text(yaml.safe_dump([float(x) for x in partition.history_entropies]))')
+        if method == "LISA":
+            helpers.append(getsource(write_coefficient_history))
+            lines.extend(['        write_coefficient_history(result_files["coefficient_history"], partition.initial_propars_modified,',
+                          '                                  partition.history_propars, partition["propars"])'])
 
     # Write the manifest after the timer has recorded the output stage.
     lines.extend(['', '    settings = ruamel.yaml.comments.CommentedMap(part_settings, grid=grid_settings, density=sources, reproducibility=reproducibility_settings)'])

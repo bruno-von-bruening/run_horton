@@ -21,7 +21,7 @@ def write_coefficient_history(filename, initial, iterations, final):
         stream.write(f"initial_coefficients: {vector(initial)}\n")
         stream.write("iteration_coefficients:" + ("\n" if len(iterations) else " []\n"))
         for row in iterations:
-            stream.write(f"  - {vector(row)}\n")
+            stream.write(f"    - {vector(row)}\n")
         stream.write(f"final_coefficients: {vector(final)}\n")
 
 
@@ -67,4 +67,4 @@ def write_kld_derivatives(filename, weights_file, sample, settings):
                     basis_integrals=integrals.tolist(), gradient_plus_basis_integrals=(gradient + integrals).tolist(),
                     hessian=hessian.tolist())
     with Path(filename).open("w", encoding="utf-8") as stream:
-        yaml.safe_dump(document, stream, sort_keys=False, default_flow_style=None, width=120)
+        yaml.safe_dump(document, stream, sort_keys=False, default_flow_style=None, width=120, indent=4)

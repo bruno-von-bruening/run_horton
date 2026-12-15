@@ -199,7 +199,7 @@ class read_horton_wpart_file(input_file_reader):
             'description':'Name of final moment file to be outputed'}
         ,{'key':'SOLUTION_NAME', 'default':'solution.yml', 'alt_nam':['SOL_NAME', 'SOL_NAM','SOLUTION_FILE','SOL_FI', 'SOL_FILE'],
              'description':'FILE name of solution file to be outputed'}
-        ,{'key':'KLD_HISTORY_NAME', 'default':'KLD_history.yml', 
+        ,{'key':'KLD_HISTORY_NAME', 'default':'KLD_history.yml',
             'alt_nam':['KLD_HIS_NAME', 'KLD_HIS_NAM','KLD_HISTORY_FILE','KLD_HIS_FI', 'KLD_HIS_FILE'],
              'description':'FILE name of history file to be outputed'}
         ,{'key':'print_basis',    

@@ -1,11 +1,11 @@
 """Export the fitted stockholder solution and its common-grid AIM moments."""
-import json
 from math import comb
 from pathlib import Path
 
 import numpy as np
 import yaml
 from ruamel.yaml import YAML
+from qcp_global_utils.environment.file_handling import compress_file
 from qcp_density_operations.density_eval.grid_cache import file_digest
 from qcp_objects import DEFAULT_CONVENTION
 from qcp_objects.file_readers.camcasp_reader import read_mom_file
@@ -34,7 +34,7 @@ def aim_distribution(stockholder, manifest):
             if not np.array_equal(stockholder.centers, sample["atcoords"]):
                 raise ValueError("Stockholder centers differ from density checkpoint coordinates")
             if manifest["settings"]["method"].upper() == "LISA":
-                files["kld_derivatives"] = "kld_derivatives.yml"
+                files["kld_derivatives"] = str(Path(files["weights"]).with_name("kld_derivatives.yml"))
                 write_kld_derivatives(files["kld_derivatives"], files["weights"], sample, manifest["settings"])
             values = eval_aim_moments(sample["points"], sample["weights"], sample["density"],
                                       stockholder, sample["atcorenums"], max_rank=rank)
@@ -63,20 +63,11 @@ def postprocess(controller, manifest_file=None, *, generated_density=None):
     # Locate the fitted weights and the density used by the standalone calculation.
     manifest_path = Path(manifest_file or controller.output.results_file)
     manifest_yaml = YAML()
+    manifest_yaml.indent(mapping=4, sequence=4, offset=2)
     manifest_yaml.width = 2**31 - 1
-    # Find the previous default manifest when reprocessing an existing job.
-    if manifest_file is None and manifest_path == Path("store_results.yml") and not manifest_path.exists():
-        previous_path = Path("store_results.yaml")
-        if previous_path.is_file():
-            manifest_path = previous_path
+    manifest = manifest_yaml.load(manifest_path)
 
-    # Older standalone jobs only wrote a JSON index.
-    legacy_path = Path("results.json")
-    default_paths = (Path("store_results.yml"), Path("store_results.yaml"))
-    if manifest_file is None and manifest_path in default_paths and not manifest_path.exists() and legacy_path.is_file():
-        manifest = json.loads(legacy_path.read_text())
-    else:
-        manifest = manifest_yaml.load(manifest_path)
+    files = manifest["files"]
 
     # Export the common-grid AIM moments from the fitted weights.
     stockholder = FortranStockholderPartition.from_horton_output(files["weights"])
@@ -86,7 +77,7 @@ def postprocess(controller, manifest_file=None, *, generated_density=None):
     # Keep the full Cartesian tensors and their convention alongside the ORIENT projection.
     aim_file = Path("own_eval_mom.yml")
     document = distribution.model_dump(mode="json", exclude_none=True)
-    aim_file.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    aim_file.write_text(yaml.safe_dump(document, sort_keys=False, indent=4), encoding="utf-8")
     files["aim_moments"] = str(aim_file)
 
     filename = controller.output.moments_file
@@ -97,8 +88,16 @@ def postprocess(controller, manifest_file=None, *, generated_density=None):
 
     # Export the same fit used to construct the AIM densities.
     solution_file = controller.output.solution_file
-    stockholder.write_solution(solution_file)
+    Path(solution_file).parent.mkdir(parents=True, exist_ok=True)
+    stockholder.write_solution(solution_file, indent=4)
     files["solution"] = solution_file
+
+    # Publish the xz copy before replacing the manifest or removing its plain YAML source.
+    history = Path(files["coefficient_history"]) if files.get("coefficient_history") else None
+    compress_history = history is not None and history.suffix != ".xz"
+    if compress_history:
+        files["coefficient_history"] = str(compress_file(str(history), compression_type="xz",
+                                                         keep_source=True, overwrite=True))
 
     # Only a running wrapper supplies the path of its own generated checkpoint.
     discard = generated_density is not None and not controller.density.keep_density
@@ -106,6 +105,8 @@ def postprocess(controller, manifest_file=None, *, generated_density=None):
         manifest["files"].pop("density", None)
         manifest["settings"]["density"]["density_file"] = None
     manifest_yaml.dump(manifest, manifest_path)
+    if compress_history:
+        history.unlink()
     if discard:
         Path(generated_density).unlink(missing_ok=True)
     return filename

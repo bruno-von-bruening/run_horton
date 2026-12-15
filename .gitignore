@@ -68,6 +68,8 @@ kld_history.yml
 kld_derivatives.yml
 coefficient_history.yml
 *.weights.bin
+coefficient_history.yml.xz
+results_supp/
 results.yml
 store_results.yml
 *_multipoles.yml

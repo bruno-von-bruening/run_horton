@@ -9,17 +9,17 @@ from qcp_run_horton.execution.main import main
 
 @pytest.mark.parametrize("method", ["MBIS", "LISA"])
 def test_rank_five_moments(tmp_path, monkeypatch, method):
-    # Exercise the rank-five YAML setting with H2 along z.
+    # Exercise rank five for both methods with H2 along z.
     wfn = Path(__file__).parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     settings = dict(method=method, density={"wave_function": {"wfn_file": str(wfn.resolve())}}, grid={"radial": {"scheme": "exponential", "points": 80}, "angular": {"scheme": "fixed", "points": 110}})
     settings["output"] = {"horton_atomic_moments": True}
     settings["lmax"] = 5
     monkeypatch.chdir(tmp_path)
-    Path("input.yaml").write_text(yaml.safe_dump(settings))
-    main("input.yaml")
+    Path("input.yml").write_text(yaml.safe_dump(settings))
+    main("input.yml")
 
     # Check both exports and the sign reversal of odd-rank axial moments.
-    data = yaml.safe_load(Path(f"{method}_Hortons_atomic_grid_evaluation.yml").read_text())
+    data = yaml.safe_load(Path(f"results_supp/{method}_Hortons_atomic_grid_evaluation.yml").read_text())
     cartesian = np.array([site["cartesian"] for site in data["sites"]])
     assert cartesian.shape == (2, 56)
     assert np.isfinite(cartesian).all()
