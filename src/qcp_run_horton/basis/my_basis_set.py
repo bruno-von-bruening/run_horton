@@ -1,14 +1,15 @@
+from qcp_global_utils.pydantic.pydantic import myBaseModel
+
 from . import *
 
-class atom_type_basis(BaseModel):
-    #__class_config__=dict(arbitrary_types_allowed=True)
+class atom_type_basis(myBaseModel):
     atom_type: str
     basis: radial_atomic_basis
     def __init__(self,*args, **kwargs):
         if 'basis' in kwargs:
             kwargs.update({'basis':radial_atomic_basis(kwargs['basis'])})
         super().__init__(*args,**kwargs)
-class basis_set_data(BaseModel):
+class basis_set_data(myBaseModel):
     basis_set:List[atom_type_basis]
 class basis_set(basis_set_data):
     def drop_to_file_structure(self, target_directory: directory|None=None, basis_set_name='dummy_basis', dump_format='yaml') -> file:

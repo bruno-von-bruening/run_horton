@@ -6,9 +6,10 @@ from qcp_density_operations.grid_settings import (
     BeckeRadial, ExponentialRadial, FixedAngular, GridParameters, MolecularGridSettings,
     MuraKnowlesRadial, PrunedAngular, TreutlerAhlrichsRadial,
 )
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from qcp_global_utils.parser.parser import controller_model
+from qcp_global_utils.pydantic.pydantic import myBaseModel
 from qcp_global_utils.shell_processes.memory_scope import validate_memory_limit
 
 from qcp_run_horton.methods import partition_method
@@ -30,15 +31,13 @@ class output_files(controller_model):
     __example_values__={}
     # def check existance
 
-class SolverSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SolverSettings(myBaseModel):
     threshold: float = Field(default=1e-6, gt=0, allow_inf_nan=False, description="Partition convergence threshold.")
     maxiter: int = Field(default=1000, gt=0, strict=True, description="Maximum partition iterations.")
 
 
-class HardwareSettings(BaseModel):
+class HardwareSettings(myBaseModel):
     """Hardware limits shared by the generated and direct calculation runners."""
-    model_config = ConfigDict(extra="forbid")
     num_threads: Annotated[int, Field(strict=True, gt=0)] | None = Field(default=None, description="BLAS and OpenMP thread limit.")
     memory_limit: str | None = Field(default=None, description="Process-tree memory limit (e.g. 8G). Null leaves memory uncapped.")
 
@@ -49,17 +48,16 @@ class HardwareSettings(BaseModel):
         return None if value is None else validate_memory_limit(value)
 
 
-class KernelSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class KernelSettings(myBaseModel):
     density_block_size: Annotated[int, Field(strict=True, gt=0)] | None = Field(
         default=None, description="Points per density batch. Null selects the provider's timing-based default.")
 
 
-class WaveFunction(BaseModel):
+class WaveFunction(myBaseModel):
     wfn_file: str
 
 
-class DensityInput(BaseModel):
+class DensityInput(myBaseModel):
     wave_function: WaveFunction
     density_file: str | None = None
     keep_density: bool = Field(default=False, description="Keep the generated density checkpoint after a successful job.")
