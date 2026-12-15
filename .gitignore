@@ -84,3 +84,9 @@ tmp.density-*.partial
 /install/test_run_horton_env.yaml
 /tests/horton_wpart_controller_example.yml
 /tests/example_files/produce_example_files/**/STORAGE_*.yml
+
+# QCP partition exports
+moment.mom
+solution.yml
+!tests/fixtures/**/*.mom
+!tests/fixtures/**/*.yml

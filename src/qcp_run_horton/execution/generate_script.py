@@ -88,7 +88,7 @@ def write_script(controller, filename, *, config_metadata=None, input_directory=
     output_files = dict(multipoles=f"{controller.method}_multipoles.yml",
                         kld_history=controller.output.kld_history_file,
                         weights=f"{controller.method}_weights.yml",
-                        store_results="store_results.yml")
+                        store_results=controller.output.results_file)
 
     # Render only the code reached by this calculation.
     if config_metadata is None:
@@ -148,7 +148,7 @@ def result_helpers(method, settings):
              '',
              '    with timer.time("Writing partition outputs"):',
              '        write_distributed_multipoles(partition, part_settings["method"], result_files["multipoles"])']
-    weights = getsource(runtime.write_weights)
+    weights = getsource(runtime.horton_weight_data)
     columns = ("populations, exponents = fitted.reshape(-1, 2).T\n        orders = np.ones_like(exponents)"
                if method == "MBIS" else "orders, exponents = partition.bs_helper.orders[number], partition.bs_helper.exponents[number]\n        populations = fitted")
     weights = weights.replace("orders, exponents, populations = fitted_shells(partition, number, fitted)", columns)
@@ -159,7 +159,7 @@ def result_helpers(method, settings):
     converged = 'bool(partition["change"] < partition._threshold)'
     helpers.append(weights.replace("initial_coefficients(partition, i)", initial + ".tolist()")
                           .replace("partition_converged(partition)", converged))
-    lines.append('        write_weights(partition, result_files["weights"])')
+    lines.append('        pathlib.Path(result_files["weights"]).write_text(yaml.safe_dump(horton_weight_data(partition), sort_keys=False))')
 
     lines.append('        with open(result_files["kld_history"], "w") as stream:\n            yaml.safe_dump([float(value) for value in partition.history_entropies], stream)')
 

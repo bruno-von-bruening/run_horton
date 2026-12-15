@@ -24,6 +24,12 @@ Use `--script-name partition.py` to choose another filename. Run
 installed package versions and accepts `density_drop = None` to reproduce
 the sampling from the FCHK in memory.
 
+Running the wrapper with `--exc` automatically writes the ORIENT site moments
+to `moment.mom` and the QCP stockholder solution to `solution.yml`. Set
+`output.moments_file` and `output.solution_file` to change their names.
+After a standalone run, `run_horton_wpart.py input.yml --postprocess` exports
+both files from the saved results without repeating the partition.
+
 To reuse an existing checkpoint, set `density.wave_function` to the FCHK and
 `density.density_file` to the NPZ. Paths are relative to the controller.
 The wrapper verifies the source and grid before writing the job.

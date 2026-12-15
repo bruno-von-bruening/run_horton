@@ -31,10 +31,33 @@ def test_portable_partition(tmp_path, method):
         "        if name.split('.')[0] in ('qcp_run_horton', 'qcp_density_operations'):\n"
         "            raise ImportError(name)\nsys.meta_path.insert(0, Block())\n")
     subprocess.run([sys.executable, "partition.py"], cwd=tmp_path, env=dict(env, PYTHONPATH=str(guard)), check=True)
+    assert not (tmp_path / "moment.mom").exists()
+    assert not (tmp_path / "solution.yml").exists()
     results = yaml.safe_load((tmp_path / "store_results.yml").read_text())
     moments = yaml.safe_load((tmp_path / results["files"]["multipoles"]).read_text())
     assert len(moments["sites"]) == 2
     np.testing.assert_allclose([site["charge"] for site in moments["sites"]], 0, atol=1e-4)
+
+    # Import both native files through QCP and compare the physical site data.
+    from qcp_objects.objects.properties import DistributedMultipoleMoments
+    from qcp_objects.objects.isa import Stockholder_Partitioning
+
+    distribution = DistributedMultipoleMoments.from_horton_output(moments)
+    weights = yaml.safe_load((tmp_path / results["files"]["weights"]).read_text())
+    fitted = Stockholder_Partitioning.from_horton_output(weights)
+    assert fitted.atom_types == ["H", "H"]
+    np.testing.assert_allclose(fitted.centers, weights["coordinates"])
+    for index, site in enumerate(moments["sites"]):
+        expected = site["spherical"]
+        for rank, tag in distribution.tag_to_rank.items():
+            if rank <= moments["lmax"]:
+                np.testing.assert_array_equal(distribution.spherical_moments[index][tag],
+                                              expected[rank ** 2:(rank + 1) ** 2])
+        rows = np.asarray(weights[f"bs_info_{index}"])
+        basis = fitted.basis_expansions[index]
+        np.testing.assert_allclose(basis.coefficients, rows[:, 2])
+        np.testing.assert_allclose(np.ravel(basis.exponent_scales), rows[:, 1])
+        np.testing.assert_allclose(np.ravel(basis.exponent_orders), rows[:, 0])
 
     # Loading the archive and recomputing from the FCHK reproduce the same multipoles.
     archive = Path(results["files"]["density"])
@@ -79,3 +102,37 @@ def test_provided_density_is_reused(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Grid configuration"):
         write_script(mismatch, tmp_path / "mismatch.py")
     assert not (tmp_path / "mismatch.py").exists()
+
+
+def test_wrapper_exports_from_saved_results(tmp_path):
+    from shutil import copyfile
+    from qcp_objects.objects.isa import Stockholder_Partitioning
+    from qcp_objects.objects.properties import DistributedMultipoleMoments
+
+    # The wrapper publishes both QCP exports after the generated job finishes.
+    root = Path(__file__).resolve().parents[1]
+    wave = tmp_path / "hydrogen.fchk"
+    copyfile(root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk", wave)
+    config = dict(method="LISA", basis="gbasis0", lmax=5, wfn_file=wave.name,
+                  hardware_setup={"num_threads": 1})
+    (tmp_path / "job.yml").write_text(yaml.safe_dump(config))
+    cli = [sys.executable, str(root / "bin/run_horton_wpart.py"), "job.yml"]
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(root / "src"), os.environ.get("PYTHONPATH", ""))))
+    subprocess.run([*cli, "--exc"], cwd=tmp_path, env=env, check=True)
+    files = yaml.safe_load((tmp_path / "store_results.yml").read_text())["files"]
+    assert (files["moments"], files["solution"]) == ("moment.mom", "solution.yml")
+    orient = DistributedMultipoleMoments(tmp_path / files["moments"])
+    assert orient.max_rank == 5 and len(orient.atom_types) == 2
+    stockholder = Stockholder_Partitioning.from_file(tmp_path / files["solution"])
+    assert isinstance(stockholder, Stockholder_Partitioning)
+    assert stockholder.atom_types == ["H", "H"]
+    midpoint = np.mean(stockholder.centers, axis=0)
+    np.testing.assert_allclose(stockholder.partition_weights(midpoint), [0.5, 0.5], atol=1e-5)
+
+    # Replay the exports from raw results after the job and its inputs have been removed.
+    exports = [tmp_path / files[name] for name in ("moments", "solution")]
+    expected = [path.read_bytes() for path in exports]
+    for path in [*exports, wave, Path(files["density"]), tmp_path / "job_script.py"]:
+        path.unlink()
+    subprocess.run([*cli, "--postprocess"], cwd=tmp_path, env=env, check=True)
+    assert [path.read_bytes() for path in exports] == expected

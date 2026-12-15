@@ -18,6 +18,7 @@ def parser():
     addar=par.add_argument
     addar("--version", "--version-info", "--version_info", "-vinfo", action="version", version=__version__)
     addar('inp', nargs='?', help='Controller YAML file')
+    addar('--postprocess', action='store_true', help='Write ORIENT moments and QCP stockholder weights from existing job results')
     addar('--example', action='store_true', help='Write horton_wpart_controller.yml in the current directory')
     addar('--script-name', metavar='FILE', help='Filename for the standalone Python script (default: NAME_script.py for NAME.yml or NAME_controller.yml)')
     addar('--method', help=f"Partitioning method", default=None, type=str.upper, choices=PARTITION_METHODS)
@@ -43,6 +44,17 @@ def parser():
         par.error(f"Set {', '.join(fields)} in the controller YAML or supply these options with --example")
     if not args.example and not args.inp:
         par.error("Supply a controller YAML or use --example")
+
+    if args.postprocess:
+        if args.example or args.exc or args.script_name or not args.inp:
+            par.error("--postprocess requires a controller and reads its saved results")
+        from qcp_run_horton.execution.postprocess import postprocess
+        from qcp_run_horton.parse.controller import horton_wpart_controller
+
+        controller = horton_wpart_controller(args.inp)
+        postprocess(controller)
+        print(f"Wrote {controller.output.moments_file} and {controller.output.solution_file}")
+        return
 
     # Generate the editable example or dispatch the requested calculation.
     from qcp_run_horton.execution.main import main

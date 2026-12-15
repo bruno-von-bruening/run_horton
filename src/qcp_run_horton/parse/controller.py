@@ -18,7 +18,12 @@ from qcp_run_horton.util import generated_file_header
 from . import file
 
 
+DEFAULT_MOMENT_DECIMALS = 8
+
+
 class output_files(controller_model):
+    results_file: str = "store_results.yml"
+    mom_file_decimals: int = Field(default=DEFAULT_MOMENT_DECIMALS, strict=True, ge=0)
     moments_file: str='moment.mom'
     solution_file: str='solution.yml'
     kld_history_file: str='kld_history.yml'

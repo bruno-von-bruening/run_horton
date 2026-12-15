@@ -223,7 +223,29 @@ def write_distributed_multipoles(partition, method, filename):
         yaml.safe_dump({"sites": sites}, stream, sort_keys=False)
 
 
-def write_weights(partition, filename):
+def initial_coefficients(partition, site):
+    # MBIS initializes alternating shell populations and exponents.
+    if isinstance(partition, horton_part.MBISWPart):
+        return horton_part.get_initial_mbis_propars(partition.numbers[site])[::2].tolist()
+
+    # LISA and GISA retain the normalized populations from before the first update.
+    start, end = partition._ranges[site:site + 2]
+    return partition.initial_propars_modified[start:end].tolist()
+
+
+def partition_converged(partition):
+    return bool(partition["change"] < partition._threshold)
+
+
+def fitted_shells(partition, number, fitted):
+    # MBIS fits alternating populations and exponents; LISA and GISA fit populations.
+    if isinstance(partition, horton_part.MBISWPart):
+        populations, exponents = fitted.reshape(-1, 2).T
+        return np.ones_like(exponents), exponents, populations
+    return partition.bs_helper.orders[number], partition.bs_helper.exponents[number], fitted
+
+
+def horton_weight_data(partition):
     # Use the per-atom bs_info tables from HORTON-Part's density decomposition.
     data = dict(
         method=partition.name,
@@ -241,8 +263,7 @@ def write_weights(partition, filename):
         orders, exponents, populations = fitted_shells(partition, number, fitted)
         data[f"bs_info_{i}"] = np.column_stack((orders, exponents, populations)).tolist()
 
-    # Preserve the fitted primitive parameters at full precision.
-    pathlib.Path(filename).write_text(yaml.safe_dump(data, sort_keys=False))
+    return data
 
 
 def write_results_manifest(filename, results):

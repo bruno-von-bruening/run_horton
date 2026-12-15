@@ -93,7 +93,10 @@ def main(
         if execute:
             import subprocess
             import sys
+            from .postprocess import postprocess
+
             subprocess.run([sys.executable, str(script)], check=True)
+            postprocess(controller)
         return
 
     # Dispatch the validated controller to the calculation runner.

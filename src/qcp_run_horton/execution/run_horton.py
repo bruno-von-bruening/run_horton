@@ -17,16 +17,15 @@ from qcp_density_operations.density_eval import DensityEvaluator
 from qcp_density_operations.grid_settings import MolecularGridSettings
 from iodata import load_one
 from pydantic import FilePath
-from scipy.special import gamma # for some HORTON style equation
 import yaml
 
 from .util import stamp
 
-from qcp_run_horton.util.import_helper import molecular_radial_basis, radial_atomic_basis
+from qcp_objects.objects.isa import Stockholder_Partitioning
 from qcp_run_horton.methods import partition_method
 from qcp_run_horton.parse.controller import SolverSettings, horton_wpart_controller
 
-from qcp_global_utils.encoding_and_conversion.encoding import nuclear_charge_to_element_symbol, element_symbol_to_nuclear_charge, get_nshells_for_nuclear_charge
+from qcp_global_utils.encoding_and_conversion.encoding import nuclear_charge_to_element_symbol, element_symbol_to_nuclear_charge
 from qcp_global_utils.environment import val_call
 
 # setups
@@ -101,109 +100,17 @@ def save_histories(partition, output_file=None):
     return output_file
 #
 def save_solution(partition, output_file=None):
-    """ Saves shape functions """
-    # Default name of output file
-    if type(output_file)==type(None):
-        output_file='solution.yml'
+    """Export the fitted HORTON pro-atoms through the QCP stockholder model."""
+    from .function_for_import_in_script import horton_weight_data
 
-    # Get the required objects
-    coefficient_raw= partition.history_propars[-1]
-    coordinates=partition.coordinates
-    atomic_numbers=partition.numbers
-
-    if isinstance(partition, MBISWPart): pass
-    elif isinstance(partition, GaussianISAWPart):
-        basis=print_basis(partition.bs_helper, format='json')
-    else: raise Exception()
-
-    def get_lisa_func_info( basis, atomic_numbers, coefficient_list ):
-        cur_index=0
-        exponent_list, coefficients_list, normalization_list, orders_list = [ [] for i in range(4) ]
-        for i,z in enumerate(atomic_numbers):
-            local_exponents=basis.exponents[z]
-            local_orders=basis.orders[z]
-            
-            new_index=cur_index+len(local_exponents)
-            local_coeff=coefficient_list[cur_index:new_index]
-            cur_index=new_index
-
-            local_normalization=[]
-            for i,alpha in enumerate(local_exponents):
-                order=local_orders[i]
-                # see /opt/miniconda3/envs/LISA_wpart/lib/python3.10/site-packages/horton_part/core/basis.py:l.137
-                normalization=order*alpha**(3/order) / ( 4*np.pi* gamma(3 / order) )
-                local_normalization.append(normalization)
-            orders_list.append(local_orders)
-            exponent_list.append(local_exponents)
-            coefficients_list.append(local_coeff)
-            normalization_list.append(local_normalization)
-        # Sanity check
-        assert len(coefficient_list)==cur_index, \
-                f"Length of coefficients and basis does not work out: \'{len(coefficient_list)}\' \'{cur_index}\'"
-        return exponent_list, orders_list, coefficients_list, normalization_list 
-    def get_mbis_func_info(atomic_numbers, coefficient_list ):
-        cur_index=0
-        exponent_list, orders_list, coefficients_list, normalization_list = [ [] for i in range(4) ]
-        coefficients, exponents = [ coefficient_list[i::2] for i in [0,1] ]
-
-        for Z in atomic_numbers:
-            nshell=get_nshells_for_nuclear_charge(Z)
-            new_index=cur_index+nshell
-
-            exponent_list+=[ exponents[cur_index:new_index].tolist() ]
-            coefficients_list+=[ coefficients[cur_index:new_index].tolist() ]
-            orders_list+=[ [1 for x in range(new_index-cur_index) ] ]
-            local_normalization=[]
-            for i,alpha in enumerate(exponent_list[-1]):
-                order=1
-                # see /opt/miniconda3/envs/LISA_wpart/lib/python3.10/site-packages/horton_part/core/basis.py:l.137
-                normalization=order*alpha**(3/order) / ( 4*np.pi* gamma(3 / order) )
-                local_normalization.append(normalization)
-            normalization_list+=[ local_normalization ]
-
-            cur_index=new_index
-
-        return exponent_list, orders_list, coefficients_list, normalization_list 
-
-        # Create atom
-    if isinstance(partition, MBISWPart):
-        exponent_list, orders_list, coefficient_list, normalization_list = get_mbis_func_info( atomic_numbers, coefficient_raw)
-    elif isinstance(partition, GaussianISAWPart):
-        exponent_list, orders_list, coefficient_list, normalization_list = get_lisa_func_info( basis, atomic_numbers, coefficient_raw)
-    else:
-        raise Exception()
-
-    ### Save the solution
-    #-- Get in the object style
-    #   First get dict and lists
-    coordinates=coordinates
-    shape_functions, atom_types=[ [] for i in range(2) ]
-    for i,z in enumerate(atomic_numbers):
-        atom_type=nuclear_charge_to_element_symbol(z)
-        at={
-            'exponent_scales': [ [x] for x in exponent_list[i] ],
-            'exponent_orders': [ [x] for x in orders_list[i] ],
-            'normalizations':  [ [x] for x in normalization_list[i]],
-            'coefficients':    coefficient_list[i],
-        }
-
-        rad_bas=radial_atomic_basis(**at)
-        shape_functions.append(rad_bas)
-        atom_types.append(atom_type)
-    dic={
-        'basis_expansions':shape_functions,
-        'centers':coordinates,
-        'atom_types':atom_types,
-    }
-    sol=molecular_radial_basis(**dic)
-    with open(output_file, 'w') as wr:
-        if Path(output_file).suffix.lower() == '.json':
-            json.dump(sol.model_dump(mode='json'), wr)
-        else:
-            yaml.safe_dump(sol.model_dump(mode='json'), wr, sort_keys=False)
-    #output_file=sol.to_json(output_file=output_file)
+    # Use the same native shell tables and solution writer as generated jobs.
+    data = horton_weight_data(partition)
+    model = Stockholder_Partitioning.from_horton_output(data)
+    output_file = output_file or "solution.yml"
+    model.write_solution(output_file)
     return output_file
-#
+
+
 def print_basis(basis, format='CamCASP'):
     """ Print the basis to an output file (in CamCASP format) """
     # Get the important data
@@ -253,28 +160,7 @@ def print_basis(basis, format='CamCASP'):
     elif format=='json':
         return basis
 #
-def _write_rank_five_moments(filename, numbers, coordinates, moments, method):
-    """Write complete ORIENT site blocks beyond the qcp_objects rank-four limit."""
-    # HORTON stores each rank in Stone order (m=0, 1c, 1s, ..., lc, ls).
-    if moments.shape != (len(numbers), 36):
-        raise ValueError("Expected 36 spherical moments per site through rank five")
-
-    # Write one row per rank, with coordinates and moments in atomic units.
-    counts = {}
-    with open(filename, "w", encoding="utf-8") as stream:
-        stream.write(f"! {method} atomic multipoles in Stone order, coordinates and moments in atomic units\n\n")
-        for number, xyz, site in zip(numbers, coordinates, moments):
-            symbol = nuclear_charge_to_element_symbol(number)
-            counts[symbol] = counts.get(symbol, 0) + 1
-            position = " ".join(f"{value:14.8f}" for value in xyz)
-            stream.write(f"{symbol}{counts[symbol]:03d} {position}   Type {symbol}  Rank 5\n")
-            for rank in range(6):
-                values = site[rank ** 2:(rank + 1) ** 2]
-                stream.write(" ".join(f"{value:10.6f}" for value in values) + "\n")
-            stream.write("\n")
-
-
-def save_moments(wpart, output_nam=None, method=None):
+def save_moments(wpart, output_nam=None, method=None, decimals=8):
     nuclear_charges=wpart.numbers
     coordinates=wpart.coordinates
 
@@ -291,12 +177,12 @@ def save_moments(wpart, output_nam=None, method=None):
     np.savetxt(f"{method}_charges.txt", wpart['charges'])
     np.savetxt(f"{method}_moments.txt", wpart['cartesian_multipoles'])
 
-    from qcp_objects.objects.properties import custom_mtp_mom_file
+    from .postprocess import export_orient
 
-    if wpart.lmax == 5:
-        _write_rank_five_moments(output_nam, nuclear_charges, coordinates, wpart['pure_multipoles'], method)
-    else:
-        custom_mtp_mom_file(output_nam,nuclear_charges,wpart['pure_multipoles'],coords=coordinates, type=method)
+    # Expose the fitted site moments in the same native format as a standalone job.
+    sites = [dict(atomic_number=z, coordinates=xyz, spherical=values)
+             for z, xyz, values in zip(nuclear_charges, coordinates, wpart["pure_multipoles"], strict=True)]
+    export_orient(dict(method=method, lmax=wpart.lmax, sites=sites), output_nam, decimals)
     return output_nam
 #
 def save_part(wpart, cntrl:horton_wpart_controller, save_objs='all'):
@@ -314,7 +200,7 @@ def save_part(wpart, cntrl:horton_wpart_controller, save_objs='all'):
         raise Exception()
     elif isinstance(save_objs, str):
         if save_objs=='all':
-            mom_file=save_moments(wpart, output_nam=mom_nam, method=method)
+            mom_file=save_moments(wpart, output_nam=mom_nam, method=method, decimals=cntrl.output.mom_file_decimals)
             his_file=save_histories(wpart, output_file=his_nam)
             sol_file=save_solution(wpart, output_file=sol_nam)
             result_di['files'].update({

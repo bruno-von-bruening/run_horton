@@ -29,7 +29,7 @@ def test_gisa_cli(tmp_path, monkeypatch):
         config = yaml.safe_load(Path("horton_wpart_controller.yml").read_text())
         assert config["solver"] == "quadprog"
         solution = yaml.safe_load(Path("solution.yml").read_text())
-        populations = np.array([site["coefficients"] for site in solution["basis_expansions"]])
+        populations = np.array([site["final_coefficients"] for site in solution["basis_expansions"]])
         assert populations.shape == (2, shells)
         np.testing.assert_allclose(populations.sum(axis=1), 1, atol=1e-4)
 

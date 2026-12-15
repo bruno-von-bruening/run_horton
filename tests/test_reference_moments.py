@@ -42,6 +42,7 @@ def test_reference_moments(method, tmp_path, monkeypatch):
     expected = read_site_blocks(tests / "fixtures/reference_moments" / f"{method}.mom")
     actual = read_site_blocks(Path("moment.mom"))
     for (site, ranks), (ref_site, ref_ranks) in zip(actual, expected, strict=True):
-        assert site == ref_site
+        assert site[0] == ref_site[0] and site[4:] == ref_site[4:]
+        np.testing.assert_allclose(np.asarray(site[1:4], float), np.asarray(ref_site[1:4], float), atol=5e-9, rtol=0)
         for values, reference in zip(ranks, ref_ranks, strict=True):
             np.testing.assert_allclose(values, reference, atol=5e-7, rtol=0)
