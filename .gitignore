@@ -15,8 +15,8 @@ tests/open-shell/*
 # Local runner and environment exports
 /package_versions.yaml
 /install/package_versions.yaml
-/test_run_horton_env.yaml
-/install/test_run_horton_env.yaml
+/test_run_horton_env.yml
+/install/test_run_horton_env.yml
 
 # Local calculation sandbox and checkout instructions
 /sandbox/
@@ -74,3 +74,13 @@ store_results.yml
 density-[0-9a-f]*-[0-9a-f]*.npz
 tmp.density-*.npz
 tmp.density-*.partial
+
+# Local builds and environment exports
+/src/qcp_run_horton/execution/liblisa_grid.so
+/src/qcp_run_horton/execution/liblisa_grid.dll
+/package_versions.yml
+/install/package_versions.yml
+/test_run_horton_env.yaml
+/install/test_run_horton_env.yaml
+/tests/horton_wpart_controller_example.yml
+/tests/example_files/produce_example_files/**/STORAGE_*.yml

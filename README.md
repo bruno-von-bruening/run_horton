@@ -8,7 +8,7 @@ Find it at https://github.com/LISA-partitioning-method/horton-part
 From the repository root, create the environment and install the checkout.
 
 ```sh
-conda env create -f install/run_horton_env.yaml
+conda env create -f install/run_horton_env.yml
 conda activate run_horton
 pytest
 ```
