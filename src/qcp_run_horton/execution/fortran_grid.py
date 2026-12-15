@@ -6,6 +6,8 @@ import sys
 
 import horton_part
 import numpy as np
+from pydantic import Field
+from qcp_objects.objects.isa import Stockholder_Partitioning
 
 
 @lru_cache(maxsize=1)
@@ -56,6 +58,93 @@ def _vector(values, size, dtype=np.float64):
     if data.shape != (size,):
         raise ValueError(f"Expected a vector of length {size}, got {data.shape}")
     return data
+
+
+@lru_cache(maxsize=2)
+def _load_partition_kernel(*, moments=False):
+    # Bind the point-by-site weights independently of the solver's derivative kernel.
+    kernel = getattr(_load_library(), "lisa_aim_moments" if moments else "lisa_partition_weights", None)
+    if kernel is not None:
+        integer = ctypes.c_int
+        floats = np.ctypeslib.ndpointer(np.float64, flags="C_CONTIGUOUS")
+        indices = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
+        args = [integer, integer, integer, floats, floats, indices, floats, floats, floats, floats, integer]
+        if moments:
+            mask = np.ctypeslib.ndpointer(np.bool_, flags="C_CONTIGUOUS")
+            kernel.argtypes = [*args, floats, floats, integer, integer, indices, floats, mask]
+        else:
+            kernel.argtypes = [*args, floats]
+        kernel.restype = None
+    return kernel
+
+
+class FortranStockholderPartition(Stockholder_Partitioning):
+    """Use the LISA radial kernel for analytic stockholder weights during export."""
+
+    num_threads: int = Field(default=1, gt=0, exclude=True)
+
+    def _native_parameters(self, points):
+        # The HORTON export contains normalized, uncontracted radial primitives.
+        shells = []
+        counts = [0]
+        for site in self.basis_expansions:
+            if not site.coefficients:
+                return None
+            for orders, scales, norms, coeff in zip(site.exponent_orders, site.exponent_scales,
+                                                    site.normalizations, site.coefficients, strict=True):
+                if len(orders) != 1 or len(scales) != 1 or len(norms) != 1:
+                    return None
+                if scales[0] <= 0 or orders[0] <= 0 or coeff < 0 or norms[0] < 0:
+                    return None
+                shells.append((orders[0], scales[0], norms[0], coeff))
+            counts.append(len(shells))
+
+        if not shells or max(len(points), len(shells), self.num_sites) > np.iinfo(np.int32).max:
+            return None
+        parameters = np.ascontiguousarray(np.array(shells, dtype=np.float64).T)
+        return (len(points), self.num_sites, len(shells), np.ascontiguousarray(points),
+                np.ascontiguousarray(self.centers, dtype=np.float64), np.asarray(counts, dtype=np.int32),
+                *parameters, min(self.num_threads, len(points)))
+
+    def partition_weights(self, point):
+        # Preserve the QCP single-point, batch and empty-input conventions.
+        kernel = _load_partition_kernel()
+        xyz = np.asarray(point, dtype=np.float64)
+        single = xyz.shape == (3,)
+        if single:
+            xyz = xyz.reshape(1, 3)
+        if kernel is None or xyz.ndim != 2 or xyz.shape[1] != 3 or not len(xyz):
+            return super().partition_weights(point)
+
+        args = self._native_parameters(xyz)
+        if args is None:
+            return super().partition_weights(point)
+        fractions = np.empty((len(xyz), self.num_sites))
+        kernel(*args, fractions)
+
+        # Apply the reference normalization where all radial functions underflowed.
+        tails = ~np.any(fractions, axis=1)
+        if tails.any():
+            fractions[tails] = super().partition_weights(xyz[tails])
+        return fractions[0] if single else fractions
+
+    def _integrate_electronic_moments(self, points, weights, density, max_rank, convention):
+        """Integrate validated arrays and flag any points needing reference tail weights."""
+        kernel = _load_partition_kernel(moments=True)
+        if kernel is None or not len(points):
+            return None
+        args = self._native_parameters(points)
+        if args is None:
+            return None
+
+        # Derive the exponent triples from the QCP ordering once for the whole grid.
+        exponents = np.array([[label.count(axis) for axis in "xyz"]
+                              for rank in range(max_rank + 1) for label in convention.labels(rank)], dtype=np.int32)
+        moments = np.empty((self.num_sites, len(exponents)))
+        tails = np.empty(len(points), dtype=np.bool_)
+        kernel(*args, np.ascontiguousarray(density), np.ascontiguousarray(weights),
+               max_rank, len(exponents), exponents, moments, tails)
+        return moments, tails
 
 
 class FortranGrid:

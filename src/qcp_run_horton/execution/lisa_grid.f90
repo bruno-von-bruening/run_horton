@@ -4,7 +4,8 @@ module lisa_grid_kernel
     use ieee_arithmetic, only: ieee_is_finite
     implicit none
     private
-    public :: lisa_grid, lisa_sc_update
+    integer, parameter :: partition_tile=512
+    public :: lisa_grid, lisa_sc_update, lisa_partition_weights, lisa_aim_moments
 
 contains
     subroutine evaluate_basis(n, xyz, centers, ranges, orders, alpha, norm, basis, doubled)
@@ -62,6 +63,165 @@ contains
         enddo
     end subroutine
 
+    function doubled_gaussian_sites(ranges,orders,alpha) result(doubled)
+        integer, intent(in) :: ranges(:)
+        real(c_double), intent(in) :: orders(:),alpha(:)
+        logical :: doubled(size(ranges)-1)
+        integer :: a,first,last
+
+        ! Check each atom's Gaussian exponent sequence once, before distributing the grid.
+        doubled=.false.
+        do a=1,size(doubled)
+            first=ranges(a)+1
+            last=ranges(a+1)
+            if (last<=first) cycle
+            doubled(a)=all(orders(first:last)==2) .and. alpha(last)>0 .and. &
+                       all(alpha(first:last-1)==2*alpha(first+1:last))
+        enddo
+    end function
+
+    subroutine partition_tile_weights(n,xyz,centers,ranges,orders,alpha,norm,coeff,basis,fractions,doubled)
+        integer, intent(in) :: n,ranges(:)
+        real(c_double), intent(in) :: xyz(:,:),centers(:,:),orders(:),alpha(:),norm(:),coeff(:)
+        real(c_double), intent(out) :: basis(:,:),fractions(:,:)
+        logical, optional, intent(in) :: doubled(:)
+        real(c_double) :: total
+        integer :: a,k,first,last
+
+        call evaluate_basis(n,xyz,centers,ranges,orders,alpha,norm,basis,doubled)
+        do a=1,size(centers,2)
+            first=ranges(a)+1
+            last=ranges(a+1)
+            call form_model(n,coeff(first:last),basis(:,first:last),fractions(a,:n))
+        enddo
+
+        ! Return zero rows for tails requiring the reference evaluator's rescaling.
+        do k=1,n
+            total=sum(fractions(:,k))
+            if (total>tiny(total) .and. ieee_is_finite(total)) then
+                fractions(:,k)=fractions(:,k)/total
+            else
+                fractions(:,k)=0
+            endif
+        enddo
+    end subroutine
+
+    subroutine lisa_partition_weights(ng,na,nf,points,centers,ranges,orders,alpha,norm,coeff,workers,fractions) bind(C)
+        integer(c_int), value :: ng,na,nf,workers
+        integer(c_int), intent(in) :: ranges(na+1)
+        real(c_double), intent(in) :: points(3,ng),centers(3,na),orders(nf),alpha(nf),norm(nf),coeff(nf)
+        real(c_double), intent(out) :: fractions(na,ng)
+        integer, parameter :: tile=partition_tile
+        real(c_double), allocatable :: basis(:,:)
+        integer :: start,stop,n,threads
+
+        ! Evaluate each tile with the same primitives and coefficients used by the optimizer.
+        threads=min(workers,1+(ng-1)/tile)
+        !$omp parallel num_threads(threads) default(shared) private(start,stop,n,basis)
+        allocate(basis(min(tile,ng),nf))
+        !$omp do schedule(static)
+        do start=1,ng,tile
+            stop=min(start+tile-1,ng)
+            n=stop-start+1
+            call partition_tile_weights(n,points(:,start:stop),centers,ranges,orders,alpha,norm,coeff,basis,fractions(:,start:stop))
+        enddo
+        !$omp end do
+        deallocate(basis)
+        !$omp end parallel
+    end subroutine
+
+    subroutine lisa_aim_moments(ng,na,nf,points,centers,ranges,orders,alpha,norm,coeff,workers, &
+                                rho,weights,rank,nc,exponents,moments,tails) bind(C)
+        integer(c_int), value :: ng,na,nf,workers,rank,nc
+        integer(c_int), intent(in) :: ranges(na+1),exponents(3,nc)
+        real(c_double), intent(in) :: points(3,ng),centers(3,na),orders(nf),alpha(nf),norm(nf),coeff(nf)
+        real(c_double), intent(in) :: rho(ng),weights(ng)
+        real(c_double), intent(out) :: moments(nc,na)
+        logical(c_bool), intent(out) :: tails(ng)
+        integer, parameter :: tile=partition_tile
+        real(c_double), allocatable :: basis(:,:),fractions(:,:),powers(:,:,:),partial(:,:)
+        real(c_double), parameter :: aim_density_cutoff=1.e-20_c_double
+        real(c_double) :: xyz(3,tile),sample_density(tile),charge(tile),factor(tile),delta(tile),integral,radius
+        integer :: indices(tile),start,i,k,n,axis,degree,a,c,threads
+
+        logical :: doubled(na)
+
+        ! Each worker keeps only the active samples and intermediate arrays for its tile.
+        doubled=doubled_gaussian_sites(ranges,orders,alpha)
+        moments=0
+        tails=.false.
+        threads=min(workers,1+(ng-1)/tile)
+        !$omp parallel num_threads(threads) default(shared) &
+        !$omp private(basis,fractions,powers,partial,xyz,sample_density,charge,factor,delta,radius,integral) &
+        !$omp private(indices,start,i,k,n,axis,degree,a,c)
+        allocate(basis(tile,nf),fractions(na,tile),powers(tile,0:rank,3),partial(nc,na))
+        powers(:,0,:)=1
+        !$omp do ordered schedule(static,1)
+        do start=1,ng,tile
+            n=0
+            do i=start,start+min(tile-1,ng-start)
+                if (weights(i)==0 .or. rho(i)==0) cycle
+                n=n+1
+                indices(n)=i
+                xyz(:,n)=points(:,i)
+                sample_density(n)=rho(i)
+                charge(n)=-weights(i)*rho(i)
+            enddo
+
+            ! Exclude underflowed points here and return their indices for reference normalization.
+            partial=0
+            if (n>0) then
+                call partition_tile_weights(n,xyz(:,:n),centers,ranges,orders,alpha,norm,coeff,basis,fractions(:,:n),doubled)
+                do k=1,n
+                    tails(indices(k))=all(fractions(:,k)==0)
+                    if (tails(indices(k))) xyz(:,k)=0
+                enddo
+                do a=1,na
+                    factor(:n)=charge(:n)*fractions(a,:n)
+
+                    ! Screen a site's tile only if every active AIM density is below the cutoff.
+                    do k=1,n
+                        if (.not.(abs(sample_density(k)*fractions(a,k))<aim_density_cutoff)) exit
+                    enddo
+                    if (k>n) then
+                        ! Bound all Cartesian components, including high powers at distant points.
+                        radius=1
+                        do axis=1,3
+                            radius=max(radius,maxval(abs(xyz(axis,:n)-centers(axis,a))))
+                        enddo
+                        if (sum(abs(factor(:n)))*radius**rank <= epsilon(1._c_double)*n/ng) cycle
+                    endif
+
+                    do axis=1,3
+                        delta(:n)=xyz(axis,:n)-centers(axis,a)
+                        do degree=1,rank
+                            powers(:n,degree,axis)=powers(:n,degree-1,axis)*delta(:n)
+                        enddo
+                    enddo
+
+                    ! QCP supplies the component order. Reuse each axis power across components.
+                    do c=1,nc
+                        integral=0
+                        !$omp simd reduction(+:integral)
+                        do k=1,n
+                            integral=integral+factor(k)*powers(k,exponents(1,c),1)* &
+                                     powers(k,exponents(2,c),2)*powers(k,exponents(3,c),3)
+                        enddo
+                        partial(c,a)=integral
+                    enddo
+                enddo
+            endif
+
+            ! Merge in grid order so varying the number of threads preserves the result.
+            !$omp ordered
+            moments=moments+partial
+            !$omp end ordered
+        enddo
+        !$omp end do
+        deallocate(basis,fractions,powers,partial)
+        !$omp end parallel
+    end subroutine
+
     subroutine lisa_sc_update(ng,na,nf,points,centers,ranges,orders,alpha,norm,rho,weights,coeff, &
                               cutoff,block_size,tile_size,workers,promol,updated) bind(C)
         integer(c_int), value :: ng,na,nf,block_size,tile_size,workers
@@ -74,15 +234,7 @@ contains
         integer :: nb,tile,threads,b,first,last,start,stop,n,k,i,a
         logical :: doubled(na)
 
-        ! Check each atom's Gaussian exponent sequence once, before distributing the grid.
-        doubled=.false.
-        do a=1,na
-            first=ranges(a)+1
-            last=ranges(a+1)
-            if (last<=first) cycle
-            doubled(a)=all(orders(first:last)==2) .and. alpha(last)>0 .and. &
-                       all(alpha(first:last-1)==2*alpha(first+1:last))
-        enddo
+        doubled=doubled_gaussian_sites(ranges,orders,alpha)
 
         ! Each worker holds one basis tile while producing its block's shell populations.
         nb=1+(ng-1)/block_size

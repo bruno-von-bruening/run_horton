@@ -1,4 +1,5 @@
 """Export the fitted stockholder solution and its common-grid AIM moments."""
+import json
 from math import comb
 from pathlib import Path
 
@@ -8,11 +9,11 @@ from ruamel.yaml import YAML
 from qcp_density_operations.density_eval.grid_cache import file_digest
 from qcp_objects import DEFAULT_CONVENTION
 from qcp_objects.file_readers.camcasp_reader import read_mom_file
-from qcp_objects.objects.isa import Stockholder_Partitioning
 from qcp_objects.objects.properties import DistributedMultipoleMoments
 
 from .lisa_diagnostics import write_kld_derivatives
 from qcp_run_horton.moments import eval_aim_moments
+from .fortran_grid import FortranStockholderPartition
 
 
 def export_orient(data, filename, decimals):
@@ -63,10 +64,24 @@ def postprocess(controller, manifest_file=None, *, generated_density=None):
     manifest_path = Path(manifest_file or controller.output.results_file)
     manifest_yaml = YAML()
     manifest_yaml.width = 2**31 - 1
-    manifest = manifest_yaml.load(manifest_path)
+    # Find the previous default manifest when reprocessing an existing job.
+    if manifest_file is None and manifest_path == Path("store_results.yml") and not manifest_path.exists():
+        previous_path = Path("store_results.yaml")
+        if previous_path.is_file():
+            manifest_path = previous_path
 
-    files = manifest["files"]
-    stockholder = Stockholder_Partitioning.from_horton_output(files["weights"])
+    # Older standalone jobs only wrote a JSON index.
+    legacy_path = Path("results.json")
+    default_paths = (Path("store_results.yml"), Path("store_results.yaml"))
+    if manifest_file is None and manifest_path in default_paths and not manifest_path.exists() and legacy_path.is_file():
+        manifest = json.loads(legacy_path.read_text())
+    else:
+        manifest = manifest_yaml.load(manifest_path)
+
+    # Export the common-grid AIM moments from the fitted weights.
+    stockholder = FortranStockholderPartition.from_horton_output(files["weights"])
+    if isinstance(stockholder, FortranStockholderPartition):
+        stockholder.num_threads = controller.hardware_setup.num_threads or 1
     distribution = aim_distribution(stockholder, manifest)
     # Keep the full Cartesian tensors and their convention alongside the ORIENT projection.
     aim_file = Path("own_eval_mom.yml")

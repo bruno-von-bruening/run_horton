@@ -32,8 +32,16 @@ def eval_aim_moments(points, weights, density, partition, nuclear_charges, *, ma
     convention = CartesianComponentOrder(convention)
     convention.labels(max_rank)
 
-    # Evaluate stockholder weights a block at a time, omitting zero-contribution tails.
-    moments = np.zeros((len(centers), comb(max_rank + 3, 3)))
+    # The analytic partition integrates a tile at a time and flags any underflowed samples.
+    integrate = getattr(partition, "_integrate_electronic_moments", None)
+    result = integrate(points, weights, density, max_rank, convention) if integrate is not None else None
+    if result is None:
+        moments = np.zeros((len(centers), comb(max_rank + 3, 3)))
+    else:
+        moments, tails = result
+        points, weights, density = points[tails], weights[tails], density[tails]
+
+    # Use the NumPy reference for other partitions and any samples needing tail rescaling.
     for start in range(0, density.size, 8192):
         block = slice(start, start + 8192)
         active = (density[block] != 0) & (weights[block] != 0)
