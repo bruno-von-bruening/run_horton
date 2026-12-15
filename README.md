@@ -30,6 +30,11 @@ select the runner's implementations. Generated scripts for custom solvers
 import their implementation from the installed `qcp_run_horton` package.
 Use the package version listed in the generated script header.
 
+Blocked custom fits log which backend they use. Set
+`kernel_settings.require_native: true` to require the Fortran/OpenMP
+evaluator. The job stops before fitting if it cannot load or use that
+evaluator. With `false` (the default), the job can use the Python evaluator.
+
 From Python, `from qcp_run_horton import run_horton` followed by
 `run_horton("input.yml")` runs the same job as `run_horton_wpart.py input.yml --exc`.
 Both write their results in the current working directory. Relative input paths

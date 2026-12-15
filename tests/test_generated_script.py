@@ -73,6 +73,37 @@ def test_lisa_solver_generated_job(tmp_path, monkeypatch, solver):
         assert all(np.all(np.asarray(site["final_coefficients"]) > 0) for site in solution["basis_expansions"])
 
 
+@pytest.mark.parametrize("backend", ["native", "fallback", "required_missing"])
+def test_generated_blocked_lisa_backend(tmp_path, monkeypatch, backend):
+    from qcp_run_horton.execution import fortran_grid
+
+    # Use the built library when available and simulate an unavailable kernel for the other cases.
+    if backend == "native":
+        if fortran_grid._load_kernel() is None:
+            pytest.skip("Fortran OpenMP library was not built")
+    else:
+        monkeypatch.setattr(fortran_grid, "_load_kernel", lambda: None)
+
+    # Exercise the setting through a generated H2 job.
+    wfn = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
+    settings = dict(method="LISA", basis="gbasis0", solver="global-cvxopt_custom", density={"wave_function": {"wfn_file": str(wfn)}},
+                    hardware_setup={"num_threads": 1},
+                    kernel_settings={"solver_block_size": 8192, "require_native": backend != "fallback"})
+    monkeypatch.chdir(tmp_path)
+    Path("input.yml").write_text(yaml.safe_dump(settings))
+
+    if backend == "required_missing":
+        with pytest.raises(RuntimeError, match="requires the Fortran/OpenMP global LISA evaluator"):
+            main("input.yml", execute=True)
+        assert not Path("solution.yml").exists()
+        return
+
+    main("input.yml", execute=True)
+    log = Path("shell_output.out").read_text() + Path("shell_output.err").read_text()
+    expected = "Fortran global LISA grid evaluator" if backend == "native" else "Python global LISA block evaluator"
+    assert expected in log
+
+
 @pytest.mark.parametrize("method", ["LISA", "MBIS"])
 def test_standalone_script(tmp_path, monkeypatch, method):
     # Generate from YAML with a custom basis and output filename.

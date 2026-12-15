@@ -55,6 +55,8 @@ class KernelSettings(myBaseModel):
     )
     solver_tile_size: Annotated[int, Field(strict=True, gt=0)] = Field(
         default=512, description="Maximum grid points per OpenMP LISA integration tile within a solver block.")
+    require_native: bool = Field(
+        default=False, strict=True, description="Require the Fortran/OpenMP evaluator for blocked global LISA.")
 
 
 class SCWarmupSettings(myBaseModel):
@@ -149,6 +151,12 @@ class horton_wpart_controller(controller_model):
         # Only these global solvers support streaming the basis and its derivatives.
         if self.kernel_settings.solver_block_size is not None and (self.method != "LISA" or self.solver not in CUSTOM_GLOBAL_SOLVERS):
             raise ValueError("solver_block_size requires a global LISA solver")
+        if self.kernel_settings.require_native and (
+            self.method != "LISA" or self.solver not in CUSTOM_GLOBAL_SOLVERS
+            or (self.kernel_settings.solver_block_size is None
+                and self.solver not in ("global-sc-cvxopt_custom", "global-m-newton-positive_custom"))
+        ):
+            raise ValueError("require_native requires a blocked custom global LISA solver")
 
         # Plain ISA updates radial densities directly on each atom's grid.
         if self.method == "ISA":

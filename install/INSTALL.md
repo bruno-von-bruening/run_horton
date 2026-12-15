@@ -14,6 +14,16 @@ python -m pytest
 To refresh an existing installation, run `conda env update -f install/run_horton_env.yml`,
 then activate the environment and run the same checks.
 
+## OpenMP LISA kernel
+
+The package build compiles the optional grid evaluator when GNU Fortran and its
+OpenMP runtime are available. Source builds use `gfortran -O3 -fopenmp` and honor
+`FC` and `FFLAGS`. For a local build tuned to this machine, run
+`FFLAGS=-march=native python -m pip install --no-deps .` in the activated
+environment. Blocked global LISA jobs log the selected OpenMP worker and tile
+counts when they load the native evaluator.
+
+
 ## Development builds
 
 Activate the same environment and run `python -m pip install --no-deps -e .`

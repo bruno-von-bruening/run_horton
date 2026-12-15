@@ -181,7 +181,14 @@ def lisa_solver(solver):
 
 
 def make_lisa_partition(solver, solver_block_size=None, solver_workers=1, overlap_screening_cutoff=1e-20,
-                        solver_tile_size=512, sc_warmup=None, kld_history_file=None, **options):
+                        solver_tile_size=512, sc_warmup=None, kld_history_file=None, *, require_native=False, **options):
+    # Validate the requirement for callers that bypass the controller.
+    if require_native and (
+        solver not in CUSTOM_GLOBAL_SOLVERS
+        or (solver_block_size is None and solver not in ("global-sc-cvxopt_custom", "global-m-newton-positive_custom"))
+    ):
+        raise ValueError("require_native requires a blocked custom global LISA solver")
+
     # Global solvers optimize all atoms together on the molecular grid.
     if solver in HORTON_GLOBAL_SOLVERS:
         if solver_block_size is not None:
@@ -197,12 +204,14 @@ def make_lisa_partition(solver, solver_block_size=None, solver_workers=1, overla
     if solver == "global-m-newton-positive_custom":
         block_size = 8192 if solver_block_size is None else solver_block_size
         return PositiveNewtonGlobalLinearISAWPart(solver=CUSTOM_GLOBAL_SOLVERS[solver], solver_block_size=block_size,
-                                                  solver_workers=solver_workers, solver_tile_size=solver_tile_size, **options)
+                                                  solver_workers=solver_workers, solver_tile_size=solver_tile_size,
+                                                  require_native=require_native, **options)
     if solver_block_size is not None:
         if solver not in CUSTOM_GLOBAL_SOLVERS:
             raise ValueError("solver_block_size requires a global LISA solver")
         return BlockedGlobalLinearISAWPart(solver=CUSTOM_GLOBAL_SOLVERS[solver], solver_block_size=solver_block_size,
-                                           solver_workers=solver_workers, solver_tile_size=solver_tile_size, **options)
+                                           solver_workers=solver_workers, solver_tile_size=solver_tile_size,
+                                           require_native=require_native, **options)
     if solver in CUSTOM_GLOBAL_SOLVERS:
         return CheckedGlobalLinearISAWPart(solver=CUSTOM_GLOBAL_SOLVERS[solver], **options)
     return horton_part.LinearISAWPart(solver=lisa_solver(solver), **options)
@@ -291,6 +300,7 @@ def prepare_partition(mol, sampled, settings, basis_data, kld_history_file=None)
                                         sc_warmup=settings.get("sc_warmup"),
                                         solver_workers=settings["hardware_setup"]["num_threads"] or 1,
                                         solver_tile_size=settings["kernel_settings"]["solver_tile_size"],
+                                        require_native=settings["kernel_settings"].get("require_native", False),
                                         overlap_screening_cutoff=settings.get("overlap_screening_cutoff", 1e-20), **options)
 
     return partition

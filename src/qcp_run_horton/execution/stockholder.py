@@ -358,7 +358,7 @@ class BlockedGlobalLinearISAWPart(CheckedGlobalLinearISAWPart):
 
     _positive_objective = False
 
-    def __init__(self, *args, solver_block_size, solver_workers=1, solver_tile_size=512, **kwargs):
+    def __init__(self, *args, solver_block_size, solver_workers=1, solver_tile_size=512, require_native=False, **kwargs):
         # Limit the number of pointwise basis evaluations held simultaneously.
         if isinstance(solver_block_size, bool) or not isinstance(solver_block_size, (int, np.integer)) or solver_block_size < 1:
             raise ValueError("solver_block_size must be a positive integer")
@@ -371,15 +371,20 @@ class BlockedGlobalLinearISAWPart(CheckedGlobalLinearISAWPart):
         self.solver_tile_size = int(solver_tile_size)
         super().__init__(*args, **kwargs)
 
+        # Check the backend before the solver starts evaluating populations.
+        if require_native and self._native_grid is None:
+            raise RuntimeError("This job requires the Fortran/OpenMP global LISA evaluator. "
+                               "Check the qcp_run_horton build and the selected basis.")
+
     @cached_property
     def _native_grid(self):
-        # Generated scripts also run on machines with only HORTON and the density dependencies.
-        try:
-            from qcp_run_horton.execution.fortran_grid import FortranGrid
-        except ImportError:
-            return None
+        # The binding returns None for an unavailable library or unsupported basis.
+        from .fortran_grid import FortranGrid
+
         native = FortranGrid.for_partition(self)
-        if native is not None:
+        if native is None:
+            self.logger.info("Python global LISA block evaluator.")
+        else:
             self.logger.info(f"Fortran global LISA grid evaluator with up to {native.workers} OpenMP threads "
                              f"and {self.solver_tile_size}-point tiles.")
         return native

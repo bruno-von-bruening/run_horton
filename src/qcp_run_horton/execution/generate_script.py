@@ -164,6 +164,7 @@ def partition_setup(method, settings):
         selected = "make_lisa_partition"
         options.extend(['solver_block_size=part_settings["kernel_settings"]["solver_block_size"]',
                         'solver_tile_size=part_settings["kernel_settings"]["solver_tile_size"]',
+                        'require_native=part_settings["kernel_settings"].get("require_native", False)',
                         'solver_workers=part_settings["hardware_setup"]["num_threads"] or 1',
                         'overlap_screening_cutoff=part_settings["overlap_screening_cutoff"]',
                         'sc_warmup=part_settings.get("sc_warmup")',
