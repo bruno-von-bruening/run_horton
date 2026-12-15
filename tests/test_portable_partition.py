@@ -159,7 +159,7 @@ def test_wrapper_exports_from_saved_results(tmp_path, keep):
     # Replay the exports from raw results after the job and its inputs have been removed.
     exports = [tmp_path / files[name] for name in ("moments", "solution")]
     expected = [path.read_bytes() for path in exports]
-    for path in [*exports, wave, *archives, tmp_path / "job_script.py"]:
+    for path in [*exports, wave, *archives, tmp_path / files["multipoles"], tmp_path / "job_script.py"]:
         path.unlink()
     subprocess.run([*cli, "--postprocess"], cwd=tmp_path, env=env, check=True)
     assert [path.read_bytes() for path in exports] == expected

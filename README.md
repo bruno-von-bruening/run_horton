@@ -30,6 +30,12 @@ Both write their results in the current working directory. Relative input paths
 and the default script location are resolved against the controller's directory.
 The Python call returns the generated script path.
 
+HORTON's atomic-grid moments are saved in `<method>_Hortons_atomic_grid_evaluation.yml`.
+The wrapper integrates the AIM densities on the shared molecular grid using the fitted
+weights, saves the full-precision Cartesian `DistributedMultipoleMoments` model in
+`own_eval_mom.yml`, and uses it for re-export after density cleanup. Its tensors use
+the QCP Stone normalization and retain their traces.
+
 Running the wrapper with `--exc` automatically writes the ORIENT site moments
 to `moment.mom` and the QCP stockholder solution to `solution.yml`. Set
 `output.moments_file` and `output.solution_file` to change their names.

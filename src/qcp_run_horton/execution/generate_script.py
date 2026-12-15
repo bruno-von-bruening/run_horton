@@ -92,7 +92,7 @@ def prepare_script(controller, filename, *, config_metadata=None, input_director
 
     # Separate the partition parameters, validated grid and standalone job paths.
     settings.pop("grid")
-    output_files = dict(multipoles=f"{controller.method}_multipoles.yml",
+    output_files = dict(multipoles=f"{controller.method}_Hortons_atomic_grid_evaluation.yml",
                         kld_history=controller.output.kld_history_file,
                         weights=f"{controller.method}_weights.yml",
                         store_results=controller.output.results_file)
