@@ -46,19 +46,19 @@ def test_generated_thread_setting(tmp_path, monkeypatch):
     assert config["hardware_setup"] == {"num_threads": None, "memory_limit": None}
 
 
-@pytest.mark.parametrize("threads", [2, 1])
-def test_partition_thread_limit(tmp_path, monkeypatch, threads):
-    # Run a small MBIS job with the configured number of threads.
+def test_partition_thread_limit(tmp_path, monkeypatch):
+    # Run a small MBIS job with a thread limit from YAML.
     wfn = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     grid = {"radial": {"scheme": "exponential", "points": 80}, "angular": {"scheme": "fixed", "points": 110}}
-    config = dict(method="MBIS", density={"wave_function": {"wfn_file": str(wfn)}}, hardware_setup={"num_threads": threads}, grid=grid)
+    config = dict(method="MBIS", density={"wave_function": {"wfn_file": str(wfn)}}, hardware_setup={"num_threads": 2}, grid=grid)
     monkeypatch.chdir(tmp_path)
-    Path("input.yaml").write_text(yaml.safe_dump(config))
-    unrelated = Path("tmp.other-job")
-    unrelated.write_text("unrelated")
+    input_path = Path("input.yml")
+    original_yaml = "# Keep this input comment\n" + yaml.safe_dump(config)
+    input_path.write_text(original_yaml)
+    original_hash = horton_wpart_controller(str(input_path)).results_metadata()["hash_of_config_file"]
 
     # Inspect the numerical libraries while the partition is being calculated.
-    expected = threads
+    expected = 2
     from horton_part import MBISWPart
     partition = MBISWPart.do_partitioning
     observed = []
@@ -69,14 +69,15 @@ def test_partition_thread_limit(tmp_path, monkeypatch, threads):
 
     monkeypatch.setattr(MBISWPart, "do_partitioning", inspect_partition)
     previous = {p["filepath"]: p["num_threads"] for p in threadpool_info()}
-    main("input.yaml")
+    main("input.yml")
 
     assert observed and all(counts == {expected} for counts in observed)
 
     # Verify the run metadata and the calling process's restored thread limits.
-    assert yaml.safe_load(Path("store_results.yml").read_text())["settings"]["hardware_setup"]["num_threads"] == expected
-    assert yaml.safe_load(Path("input.yaml").read_text())["hardware_setup"]["num_threads"] == expected
-    assert unrelated.read_text() == "unrelated"
+    manifest = yaml.safe_load(Path("store_results.yml").read_text())
+    assert manifest["settings"]["hardware_setup"]["num_threads"] == expected
+    assert manifest["hash_of_config_file"] == original_hash
+    assert input_path.read_text() == original_yaml
     current = {p["filepath"]: p["num_threads"] for p in threadpool_info()}
     assert previous.items() <= current.items()
 
@@ -94,3 +95,50 @@ def test_top_level_thread_limit_is_rejected():
         horton_wpart_controller(method="MBIS", density={"wave_function": {"wfn_file": "example.fchk"}}, num_threads=2)
     assert any(issue["loc"] == ("num_threads",) and issue["type"] == "extra_forbidden"
                for issue in error.value.errors())
+
+
+@pytest.mark.parametrize(("flag", "value", "field"), [
+    ("--method", "ISA", "method"), ("--basis", "none", "basis"),
+    ("--wfn", "new.fchk", "density.wave_function.wfn_file"), ("--lmax", "5", "lmax"),
+    ("--num_threads", "1", "unrecognized arguments"),
+    ("--density-block-size", "512", "unrecognized arguments"), ("--memory-limit", "8G", "unrecognized arguments"),
+])
+def test_existing_controller_rejects_options(tmp_path, monkeypatch, capsys, flag, value, field):
+    # Reject overrides before reading or modifying any job file.
+    monkeypatch.chdir(tmp_path)
+    path = Path("input.yml")
+    path.write_bytes(b"# controller input\n")
+    script = Path(__file__).resolve().parents[1] / "bin/run_horton_wpart.py"
+    monkeypatch.setattr(sys, "argv", [str(script), str(path), flag, value, "--exc"])
+    with pytest.raises(SystemExit) as error:
+        runpy.run_path(str(script), run_name="__main__")
+    assert error.value.code == 2
+    assert field in capsys.readouterr().err
+    assert path.read_bytes() == b"# controller input\n"
+    assert list(tmp_path.iterdir()) == [path.resolve()]
+
+
+def test_nested_execution_settings(tmp_path):
+    # Resource limits and computational kernel sizes have separate YAML sections.
+    base = dict(method="MBIS", density={"wave_function": {"wfn_file": "sample.fchk"}})
+    nested = horton_wpart_controller(**base, hardware_setup={"num_threads": 2, "memory_limit": "512m"},
+                                     kernel_settings={"solver_tile_size": 64})
+    path = tmp_path / "settings.yml"
+    nested.write(path)
+    config = yaml.safe_load(path.read_text())
+    assert config["hardware_setup"] == {"memory_limit": "512M", "num_threads": 2}
+    assert config["kernel_settings"] == {"density_block_size": None, "solver_block_size": None,
+                                         "solver_tile_size": 64, "require_native": False}
+    assert not {"num_threads", "memory_limit", "solver_tile_size"}.intersection(config)
+
+    # Reject conflicting declarations and invalid limits before starting a job.
+    with pytest.raises(ValidationError, match="memory_limit"):
+        horton_wpart_controller(**base, memory_limit="512m")
+    with pytest.raises(ValidationError, match="num_threads"):
+        horton_wpart_controller(**base, num_threads=1, hardware_setup={"num_threads": 2})
+    with pytest.raises(ValidationError, match="memory_limit"):
+        horton_wpart_controller(**base, hardware_setup={"memory_limit": "0G"})
+    with pytest.raises(ValidationError, match="solver_tile_size"):
+        horton_wpart_controller(**base, solver_tile_size=64)
+    with pytest.raises(ValidationError, match="solver_tile_size"):
+        horton_wpart_controller(**base, kernel_settings={"solver_tile_size": 0})

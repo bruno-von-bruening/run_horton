@@ -96,6 +96,7 @@ class DensityInput(myBaseModel):
 
 class output_files(controller_model):
     results_file: str = Field(default="store_results.yml", description="Results manifest with settings, timings, and output paths.")
+    horton_atomic_moments: bool = Field(default=False, description="Also evaluate and save HORTON atomic-grid charges and moments.")
     moments_file: str='moment.mom'
     mom_file_decimals: int = Field(
         default=DEFAULT_MOMENT_DECIMALS, strict=True, ge=0,

@@ -13,7 +13,7 @@ import yaml
 def test_portable_partition(tmp_path, method):
     root = Path(__file__).resolve().parents[1]
     wfn = root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk"
-    config = dict(method=method, density={"wave_function": {"wfn_file": str(wfn)}}, hardware_setup={"num_threads": 1},
+    config = dict(method=method, density={"wave_function": {"wfn_file": str(wfn)}}, output={"horton_atomic_moments": True}, hardware_setup={"num_threads": 1},
                   solver_settings={"maxiter": 400, "threshold": 1e-6})
     if method != "MBIS":
         config["basis"] = "set2-11-ravqz" if method == "GISA" else "gbasis0"
@@ -123,7 +123,7 @@ def test_wrapper_exports_from_saved_results(tmp_path, keep):
     root = Path(__file__).resolve().parents[1]
     wave = tmp_path / "hydrogen.fchk"
     copyfile(root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk", wave)
-    config = dict(method="LISA", basis="gbasis0", lmax=5, density={"wave_function": {"wfn_file": wave.name}},
+    config = dict(method="LISA", basis="gbasis0", lmax=5, density={"wave_function": {"wfn_file": wave.name}}, output={"horton_atomic_moments": True},
                   hardware_setup={"num_threads": 1})
     config["density"]["keep_density"] = keep
     (tmp_path / "job.yml").write_text(yaml.safe_dump(config))

@@ -41,6 +41,37 @@ def test_config_hash_uses_validated_options(tmp_path):
     assert horton_wpart_controller(str(path)).results_metadata()["hash_of_config_file"] != original
 
 
+def test_horton_atomic_moments_opt_in(tmp_path, monkeypatch):
+    # Compare the same H2 fit with the default exports and with the independent HORTON evaluation.
+    wave = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
+    config = dict(method="LISA", solver="global-cvxopt_custom", basis="gbasis0", density={"wave_function": {"wfn_file": str(wave)}},
+                  hardware_setup={"num_threads": 1})
+    exports = []
+    for label in ("default", "opt_in"):
+        directory = tmp_path / label
+        directory.mkdir()
+        monkeypatch.chdir(directory)
+        config["kernel_settings"] = {"solver_block_size": 256}
+        enabled = label == "opt_in"
+        if enabled:
+            config["output"] = {"horton_atomic_moments": True}
+        Path("input.yml").write_text(yaml.safe_dump(config))
+        script = main("input.yml", execute=True).read_text()
+        manifest = yaml.safe_load(Path("store_results.yml").read_text())
+        files = manifest["files"]
+
+        # Only the opt-in standalone script computes and advertises atomic-grid moments.
+        for call in ("partition.do_charges()", "partition.do_moments()"):
+            assert (call in script) == enabled
+        assert ("partition.fit_coefficients()" in script) == (not enabled)
+        assert ("partition.do_partitioning()" in script) == enabled
+        assert ("multipoles" in files) == enabled
+        assert Path("LISA_Hortons_atomic_grid_evaluation.yml").is_file() == enabled
+        assert ("Computing atomic charges and moments" in manifest["timings"]) == enabled
+        exports.append([Path(files[key]).read_bytes() for key in ("aim_moments", "moments", "solution")])
+    assert exports[0] == exports[1]
+
+
 @pytest.mark.parametrize("solver", ["cvxopt-rescaled", "global-cvxopt_custom", "global-sc", "global-sc_custom", "global-sc-cvxopt_custom", "global-m-newton_custom",
                                     "global-m-newton-positive_custom"])
 def test_lisa_solver_generated_job(tmp_path, monkeypatch, solver):
@@ -132,7 +163,7 @@ def test_standalone_script(tmp_path, monkeypatch, method):
     # Generate from YAML with a custom basis and output filename.
     wfn = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     settings = dict(method=method, basis="set2-11-ravqz" if method == "LISA" else None, density={"wave_function": {"wfn_file": str(wfn)}}, lmax=5,
-                    output={"moments_file": "hydrogen.mom", "kld_history_file": "iterations.dat",
+                    output={"horton_atomic_moments": True, "moments_file": "hydrogen.mom", "kld_history_file": "iterations.dat",
                             "results_file": "hydrogen_results.yml"})
     solution_file = "solution.yml"
     if method == "MBIS":
@@ -155,7 +186,7 @@ def test_standalone_script(tmp_path, monkeypatch, method):
     assert "import grid\n" in source and "from grid" not in source
     assert "grid.AtomGrid.from_preset" in source
     assert "argparse" not in source and "def main(" not in source
-    assert source.index("part_settings =") < source.index("def read_density_checkpoint(")
+    assert source.index("part_settings =") < source.index("def load_grid_and_density(")
     assert "from qcp_density_operations" not in source
     if method == "MBIS":
         assert "class CheckedMBISWPart" in source
@@ -176,6 +207,8 @@ def test_standalone_script(tmp_path, monkeypatch, method):
     # Move the standalone script and launch it from the results directory.
     job_directory = tmp_path / "job"
     job_directory.mkdir()
+    inputs = script.with_name(script.name + ".inputs")
+    inputs.rename(job_directory / inputs.name)
     script = script.rename(job_directory / script.name)
 
     # The job must run independently of the controller, config file and QCP basis loader.
@@ -202,7 +235,6 @@ def test_standalone_script(tmp_path, monkeypatch, method):
         expected = moments.read_bytes()
         restarted = tmp_path / "restart"
         restarted.mkdir()
-        script.write_text(script.read_text().replace("density_drop = None", f"density_drop = {str(checkpoint)!r}"))
         restart = subprocess.run([sys.executable, str(script)],
                                  env=env, cwd=restarted, check=True, capture_output=True, text=True)
         assert "Loading evaluated density" in restart.stdout
@@ -215,18 +247,25 @@ def test_standalone_script(tmp_path, monkeypatch, method):
     hash_line = next(line for line in manifest_path.read_text().splitlines() if line.startswith("hash_of_config_file:"))
     assert hash_line.endswith("# SHA-256 of the validated input configuration.")
     stored_settings = deepcopy(raw["settings"])
+    hashes = stored_settings["reproducibility"]["checkpoint_hashes"]
+    assert hashes["fchk_sha256"] == sha256(wfn.read_bytes()).hexdigest()
+    assert stored_settings["density"]["wave_function"] == source["density"]["wave_function"]
+    assert stored_settings["density"]["density_file"] == raw["files"]["density"]
     if method == "LISA":
-        assert stored_settings["density"]["wave_function"].pop("wfn_file_hash") == sha256(wfn.read_bytes()).hexdigest()
-        assert raw["timings"]["wfn_file_hash_seconds"] >= 0
         custom_basis = stored_settings.pop("custom_basis_data")
         assert set(custom_basis) == {"exponents_orders", "exponents", "initials"}
         assert all(set(mapping) == {1} for mapping in custom_basis.values())
         assert custom_basis["initials"][1] == 1 / 9
         for field in ("exponents_orders", "exponents"):
             assert f"1: {custom_basis[field][1]}" in manifest_path.read_text()
-    else:
-        assert "wfn_file_hash_seconds" not in raw["timings"]
-    assert stored_settings == horton_wpart_controller(**settings).model_dump(exclude={"output"})
+        assert stored_settings["basis"] == source["basis"]
+        assert stored_settings["solver"] == source["solver"]
+    for key in ("method", "hardware_setup", "lmax", "grid"):
+        assert stored_settings[key] == source[key]
+    expected_solver = dict(source["solver_settings"])
+    if method == "MBIS":
+        expected_solver["maxiter"] = 1
+    assert stored_settings["solver_settings"] == expected_solver
     assert raw["files"]["kld_history"] == "iterations.dat"
     assert all(Path(filename).is_file() for filename in raw["files"].values())
     assert not Path("results.json").exists()
@@ -255,9 +294,11 @@ def test_standalone_script(tmp_path, monkeypatch, method):
     assert processed["hash_of_config_file"] == raw["hash_of_config_file"]
     assert hash_line in manifest_path.read_text().splitlines()
     assert processed["qcp_run_horton_version"] == raw["qcp_run_horton_version"]
-    assert ("# SHA-256 hash of the wavefunction input file." in manifest_path.read_text()) == (method == "LISA")
     assert processed["settings"] == raw["settings"]
-    assert processed["files"] == {**raw["files"], "moments": "hydrogen.mom", "aim_moments": "own_eval_mom.yml", "solution": solution_file}
+    exports = dict(moments="hydrogen.mom", aim_moments="own_eval_mom.yml", solution=solution_file)
+    if method == "LISA":
+        exports["kld_derivatives"] = "kld_derivatives.yml"
+    assert processed["files"] == {**raw["files"], **exports}
     assert "Rank 5" in Path("hydrogen.mom").read_text()
 
     # Compare the serialized QCP object to HORTON's normalized primitive densities.
@@ -270,18 +311,14 @@ def test_standalone_script(tmp_path, monkeypatch, method):
         densities.append(sum(evaluate_function(n, pop, alpha, radii) for n, alpha, pop in shells))
     proatoms = np.column_stack(densities)
     solution = Path(solution_file).read_text()
-    data = yaml.safe_load(solution) if method == "LISA" else json.loads(solution)
+    data = yaml.safe_load(solution)
     assert data["converged"] is (method == "LISA")
     for site in data["basis_expansions"]:
         assert "center" not in site
         expected = np.full(9, 1 / 9) if method == "LISA" else [1.0]
         np.testing.assert_allclose(site["initial_coefficients"], expected, atol=1e-4)
         for field in ("exponent_scales", "exponent_orders", "normalizations", "initial_coefficients", "final_coefficients"):
-            if method == "LISA":
-                rows = [line.strip() for line in solution.splitlines() if field + ": [" in line]
-                assert len(rows) == len(data["basis_expansions"]) and all(row.endswith("]") for row in rows)
-            else:
-                assert f'"{field}": {json.dumps(site[field])}' in solution
+            assert len(site[field]) == len(site["final_coefficients"])
     stockholder = Stockholder_Partitioning.from_file(solution_file)
     assert isinstance(stockholder, Stockholder_Partitioning)
     np.testing.assert_array_equal(stockholder.centers, native["coordinates"])

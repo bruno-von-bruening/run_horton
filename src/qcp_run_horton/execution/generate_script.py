@@ -16,7 +16,7 @@ from .portable_grid import grid_construction
 
 from ..util import generated_file_header
 from .gisa import set_gisa_basis
-from ..methods import CUSTOM_GLOBAL_SOLVERS, HORTON_GLOBAL_SOLVERS, GLOBAL_LISA_SOLVERS, partition_method
+from ..methods import CUSTOM_GLOBAL_SOLVERS, HORTON_GLOBAL_SOLVERS, GLOBAL_LISA_SOLVERS, partition_method, uses_blocked_solver
 from . import density_checkpoint, function_for_import_in_script, memory_limit, stockholder
 from .function_for_import_in_script import (
     cvxopt_rescaled, _sample_density, isa_radial_data, load_wavefunction, make_pro_atom_basis,
@@ -103,10 +103,12 @@ def prepare_script(controller, filename, *, config_metadata=None, input_director
 
     # Separate the partition parameters, validated grid and standalone job paths.
     settings.pop("grid")
-    output_files = dict(multipoles=f"{controller.method}_Hortons_atomic_grid_evaluation.yml",
-                        kld_history=controller.output.kld_history_file,
+    output_files = dict(kld_history=controller.output.kld_history_file,
                         weights=f"{controller.method}_weights.yml",
                         store_results=controller.output.results_file)
+
+    if controller.output.horton_atomic_moments:
+        output_files["multipoles"] = f"{controller.method}_Hortons_atomic_grid_evaluation.yml"
 
     # Render only the code reached by this calculation.
     if config_metadata is None:
@@ -187,18 +189,21 @@ def partition_setup(method, settings):
     return helpers, "\n".join(lines)
 
 
-def result_helpers(method, settings):
+def result_helpers(method, settings, horton_atomic_moments):
     """Emit the weight representation and result files selected for this job."""
     runtime = function_for_import_in_script
-    helpers = [getsource(fn) for fn in (runtime.write_component_order, runtime.write_distributed_multipoles,
-                                        runtime.write_results_manifest)]
-    lines = ["def write_results(partition, sources, result_files):",
-             '    with timer.time("Computing atomic charges and moments"):',
-             '        partition.do_charges()',
-             '        partition.do_moments()',
-             '', 
-             '    with timer.time("Writing partition outputs"):',
-             '        write_distributed_multipoles(partition, part_settings["method"], result_files["multipoles"])']
+    helpers = [getsource(runtime.write_results_manifest)]
+    lines = ["def write_results(partition, sources, result_files):"]
+
+    # Include the independent HORTON atomic-grid integration only on request.
+    if horton_atomic_moments:
+        helpers.extend(map(getsource, (runtime.write_component_order, runtime.write_distributed_multipoles)))
+        lines.extend(['    with timer.time("Computing atomic charges and moments"):',
+                      '        partition.do_charges()', '        partition.do_moments()', ''])
+    lines.append('    with timer.time("Writing partition outputs"):')
+    if horton_atomic_moments:
+        lines.append('        write_distributed_multipoles(partition, part_settings["method"], result_files["multipoles"])')
+
     if method == "ISA":
         helpers.append(getsource(isa_radial_data))
         lines.append('        pathlib.Path(result_files["weights"]).write_text(yaml.safe_dump(isa_radial_data(partition), sort_keys=False))')
@@ -302,6 +307,8 @@ def job_sections(path, method, model, options, settings, grid_explicit, output_f
     if generated_density:
         # A wrapper-owned archive may have been cleaned up after the original job.
         workflow = workflow.replace("if density_drop is None:", "if density_drop is None or not (script_directory / density_drop).is_file():")
+    if "multipoles" not in output_files and uses_blocked_solver(solver, settings["kernel_settings"]["solver_block_size"]):
+        workflow = workflow.replace("partition.do_partitioning()", "partition.fit_coefficients()")
     fit_helpers, setup = partition_setup(method, settings)
     workflow = workflow.replace("    partition = create_job_partition()", indent(setup, "    "))
 
@@ -321,7 +328,7 @@ def job_sections(path, method, model, options, settings, grid_explicit, output_f
     # Add the selected fit and its output writers.
     helpers.extend(fit_helpers)
     helpers.append(getsource(report_electron_count))
-    helpers.extend(result_helpers(method, settings))
+    helpers.extend(result_helpers(method, settings, "multipoles" in output_files))
     # The wrapper already applies the cap. Direct execution enters it once before fitting.
     if memory:
         imports.add("from qcp_global_utils.shell_processes import memory_scope")

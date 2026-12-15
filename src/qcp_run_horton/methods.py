@@ -14,6 +14,13 @@ CUSTOM_GLOBAL_SOLVERS = {
 GLOBAL_LISA_SOLVERS = {**HORTON_GLOBAL_SOLVERS, **CUSTOM_GLOBAL_SOLVERS}
 
 
+def uses_blocked_solver(solver, block_size):
+    """Return whether the solver factory selects the bounded-grid implementation."""
+    return solver in CUSTOM_GLOBAL_SOLVERS and (
+        block_size is not None or solver in ("global-sc-cvxopt_custom", "global-m-newton-positive_custom")
+    )
+
+
 def partition_method(value: str) -> str:
     """Return the canonical HORTON method name."""
     method = value.upper()

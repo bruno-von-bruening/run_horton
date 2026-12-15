@@ -39,7 +39,7 @@ from .stockholder import (
     BlockedGlobalLinearISAWPart, CheckedGaussianISAWPart, CheckedGlobalLinearISAWPart,
     CheckedMBISWPart, PositiveNewtonGlobalLinearISAWPart,
 )
-from ..methods import CUSTOM_GLOBAL_SOLVERS, HORTON_GLOBAL_SOLVERS, partition_method
+from ..methods import CUSTOM_GLOBAL_SOLVERS, HORTON_GLOBAL_SOLVERS, partition_method, uses_blocked_solver
 
 
 logger = logging.getLogger("qcp_run_horton")
@@ -183,10 +183,7 @@ def lisa_solver(solver):
 def make_lisa_partition(solver, solver_block_size=None, solver_workers=1, overlap_screening_cutoff=1e-20,
                         solver_tile_size=512, sc_warmup=None, kld_history_file=None, *, require_native=False, **options):
     # Validate the requirement for callers that bypass the controller.
-    if require_native and (
-        solver not in CUSTOM_GLOBAL_SOLVERS
-        or (solver_block_size is None and solver not in ("global-sc-cvxopt_custom", "global-m-newton-positive_custom"))
-    ):
+    if require_native and not uses_blocked_solver(solver, solver_block_size):
         raise ValueError("require_native requires a blocked custom global LISA solver")
 
     # Global solvers optimize all atoms together on the molecular grid.
@@ -530,7 +527,7 @@ def partition_workflow():
         # Initialize the selected partition and check its pro-atom tails.
         partition = create_job_partition()
 
-        # Fit the weights, then compute atomic moments with the fitted partition.
+        # Fit the stockholder weights before writing the requested outputs.
         with timer.time(f"Optimizing {part_settings['method']} partition weights"):
             partition.do_partitioning()
 

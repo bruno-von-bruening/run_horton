@@ -17,7 +17,7 @@ from qcp_run_horton.parse.controller import horton_wpart_controller
 def test_entry_points_run_the_same_job(tmp_path, monkeypatch, keep):
     root = Path(__file__).resolve().parents[1]
     config = dict(method="LISA", basis="gbasis0", hardware_setup={"num_threads": 1},
-                  density={"wave_function": "molecule.fchk", "keep_density": keep})
+                  output={"horton_atomic_moments": True}, density={"wave_function": "molecule.fchk", "keep_density": keep})
     results = []
     for caller in ("cli", "python", "model"):
         # Resolve the relative FCHK and script name against each controller.

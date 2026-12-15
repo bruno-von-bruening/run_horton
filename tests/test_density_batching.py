@@ -28,6 +28,7 @@ def test_lisa_density_batches(tmp_path, monkeypatch, capsys):
         directory = tmp_path / str(block)
         directory.mkdir()
         job = horton_wpart_controller(method="LISA", basis="gbasis0", density={"wave_function": {"wfn_file": str(wave)}}, grid=grid,
+                                      output={"horton_atomic_moments": True},
                                       kernel_settings={"density_block_size": block}, hardware_setup={"num_threads": 1})
         script = write_script(job, directory / "partition.py")
         with np.load(next(directory.rglob("*.npz")), allow_pickle=False) as archive:

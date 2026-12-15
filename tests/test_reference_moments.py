@@ -28,7 +28,7 @@ def test_reference_moments(method, tmp_path, monkeypatch):
     # Match the historical exponential 200-point radial and ultrafine angular grids.
     tests = Path(__file__).resolve().parent
     settings = dict(
-        method=method,
+        method=method, output={"horton_atomic_moments": True},
         density={"wave_function": {"wfn_file": str(tests / "example_files/pbe0_aug-cc-pVDZ_h2.fchk")}},
         grid=dict(
             radial=dict(scheme="exponential", points=200, rmin=0.0005, rmax=20.0),

@@ -602,15 +602,21 @@ class BlockedGlobalLinearISAWPart(CheckedGlobalLinearISAWPart):
         self.logger.info(f"Global KL value, gradient and Hessian evaluated together in {elapsed:.3f} s.")
 
     @just_once
-    def do_partitioning(self):
-        # Initialize the same coefficients and invoke HORTON's solver without its dense basis allocation.
+    def fit_coefficients(self):
+        """Fit the radial populations consumed by the wrapper's tiled AIM evaluation."""
         self._init_propars()
         started = time.perf_counter()
         fitted = self._opt_propars(**self._solver_options)
         self.history_time_update_propars.append(time.perf_counter() - started)
 
-        # Normalize the stockholder weights, integrate the charges and publish HORTON's histories.
         self.propars[:] = fitted
+
+    @just_once
+    def do_partitioning(self):
+        """Populate HORTON's full atomic weight cache for callers requesting its atom properties."""
+        self.fit_coefficients()
+
+        # Normalize the stockholder weights, integrate the charges and publish HORTON's histories.
         started = time.perf_counter()
         self.update_at_weights(force_on_molgrid=True)
         charges = self.cache.load("charges", alloc=self.natom, tags="o")[0]
