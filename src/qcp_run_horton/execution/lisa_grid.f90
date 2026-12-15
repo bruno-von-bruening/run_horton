@@ -128,18 +128,27 @@ contains
         updated=coeff*updated
     end subroutine
 
-    subroutine add_pairs(n,basis,s,ptr,cols,h)
+    subroutine add_pairs(n,basis,s,ptr,cols,amplitude_cutoff,h)
         integer, intent(in) :: n,ptr(:),cols(:)
-        real(c_double), intent(in) :: basis(:,:),s(:)
+        real(c_double), intent(in) :: basis(:,:),s(:),amplitude_cutoff
         real(c_double), intent(inout) :: h(:)
-        real(c_double) :: u(n),pair
+        real(c_double) :: u(n),pair,scale(n)
         logical :: active(size(basis,2))
         integer :: i,j,p,k
 
-        ! Share each weighted column across its retained partners; skip exactly empty columns.
-        do i=1,size(active)
-            active(i)=any(basis(:n,i)/=0)
-        enddo
+        ! A Hessian pair is a signed dot product of two curvature-weighted shell amplitudes.
+        if (amplitude_cutoff>0) then
+            scale=sqrt(abs(s))
+            do i=1,size(active)
+                active(i)=any(scale*abs(basis(:n,i))>=amplitude_cutoff)
+            enddo
+        else
+            do i=1,size(active)
+                active(i)=any(basis(:n,i)/=0)
+            enddo
+        endif
+
+        ! Share each retained weighted column across its partners.
         do i=1,size(active)
             if (.not.active(i)) cycle
             u(:n)=s(:n)*basis(:n,i)
@@ -156,10 +165,10 @@ contains
         enddo
     end subroutine
 
-    subroutine accumulate_tile(n,ids,basis,trial,rho,weights,cutoff,positive,deriv,ptr,cols,value,grad,h)
+    subroutine accumulate_tile(n,ids,basis,trial,rho,weights,cutoff,amplitude_cutoff,positive,deriv,ptr,cols,value,grad,h)
         integer, intent(in) :: n,ids(:),deriv,ptr(:),cols(:)
         real(c_double), intent(inout) :: basis(:,:),value,grad(:),h(:)
-        real(c_double), intent(in) :: trial(:),rho(:),weights(:),cutoff
+        real(c_double), intent(in) :: trial(:),rho(:),weights(:),cutoff,amplitude_cutoff
         logical(c_bool), intent(in) :: positive
         real(c_double) :: factor(n),curvature(n),ratio,pop
         integer :: k,i,q
@@ -189,14 +198,32 @@ contains
             if (positive) basis(:n,i)=basis(:n,i)/trial(:n)
             grad(i)=grad(i)-dot_product(basis(:n,i),factor(:n))
         enddo
-        if (deriv==2) call add_pairs(n,basis,curvature,ptr,cols,h)
+        if (deriv==2) call add_pairs(n,basis,curvature,ptr,cols,amplitude_cutoff,h)
     end subroutine
 
     subroutine lisa_grid(ng,na,nf,points,centers,ranges,orders,alpha,norm,ptr,cols,rho,weights,active, &
-            coeff,model,supplied,positive,deriv,cutoff,block_size,tile_size,workers,promol,value,grad,hessian,status) bind(C)
+            coeff,model,supplied,positive,deriv,cutoff,block_size,tile_size,workers, &
+            promol,value,grad,hessian,status) bind(C)
         integer(c_int), value :: ng,na,nf,deriv,block_size,tile_size,workers
         logical(c_bool), value :: supplied,positive
         real(c_double), value :: cutoff
+        real(c_double), intent(in) :: points(3,ng),centers(3,na),orders(nf),alpha(nf),norm(nf)
+        real(c_double), intent(in) :: rho(*),weights(*),coeff(*),model(*)
+        logical(c_bool), intent(in) :: active(*)
+        integer(c_int), intent(in) :: ranges(na+1),ptr(nf+1),cols(*)
+        real(c_double), intent(out) :: promol(*),value,grad(*),hessian(*)
+        integer(c_int), intent(out) :: status
+        ! Keep the original C entry point for callers using exact-zero tile screening.
+        call lisa_grid_screened(ng,na,nf,points,centers,ranges,orders,alpha,norm,ptr,cols,rho,weights,active, &
+            coeff,model,supplied,positive,deriv,cutoff,0.0_c_double,block_size,tile_size,workers,promol,value,grad,hessian,status)
+    end subroutine
+
+    subroutine lisa_grid_screened(ng,na,nf,points,centers,ranges,orders,alpha,norm,ptr,cols,rho,weights,active, &
+            coeff,model,supplied,positive,deriv,cutoff,amplitude_cutoff,block_size,tile_size,workers, &
+            promol,value,grad,hessian,status) bind(C,name="lisa_grid_screened")
+        integer(c_int), value :: ng,na,nf,deriv,block_size,tile_size,workers
+        logical(c_bool), value :: supplied,positive
+        real(c_double), value :: cutoff,amplitude_cutoff
         real(c_double), intent(in) :: points(3,ng),centers(3,na),orders(nf),alpha(nf),norm(nf)
         real(c_double), intent(in) :: rho(*),weights(*),coeff(*),model(*)
         logical(c_bool), intent(in) :: active(*)
@@ -266,7 +293,7 @@ contains
                     exit
                 endif
                 call accumulate_tile(n,selected(start:start+n-1),basis,trial,rho(:ng),weights(:ng), &
-                                     cutoff,positive,deriv,ptr,cols(:npairs),v,g,h)
+                                     cutoff,amplitude_cutoff,positive,deriv,ptr,cols(:npairs),v,g,h)
             enddo
 
             ! Merge in original grid order so worker scheduling cannot change the answer.

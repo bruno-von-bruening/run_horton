@@ -21,7 +21,7 @@ def _load_library():
 @lru_cache(maxsize=1)
 def _load_kernel():
     # Bind the grid objective and its requested derivatives.
-    kernel = getattr(_load_library(), "lisa_grid", None)
+    kernel = getattr(_load_library(), "lisa_grid_screened", None)
     if kernel is None:
         return None
     i, d, b = ctypes.c_int, ctypes.c_double, ctypes.c_bool
@@ -29,7 +29,7 @@ def _load_kernel():
     indices = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
     mask = np.ctypeslib.ndpointer(np.bool_, flags="C_CONTIGUOUS")
     kernel.argtypes = [i,i,i,floats,floats,indices,floats,floats,floats,indices,indices,
-                       floats,floats,mask,floats,floats,b,b,i,d,i,i,i,floats,
+                       floats,floats,mask,floats,floats,b,b,i,d,d,i,i,i,floats,
                        ctypes.POINTER(d),floats,floats,ctypes.POINTER(i)]
     kernel.restype = None
     return kernel
@@ -94,6 +94,9 @@ class FortranGrid:
         self.block_size = min(part.solver_block_size, max(self.ng,1))
         self.workers = min(part.solver_workers, max(self.ng,1))
         self.cutoff = part.density_cutoff
+        # Positive Newton needs Hessian scaling under arbitrary rescaling of its model.
+        screen_tiles = part.overlap_screening_cutoff and not part._positive_objective
+        self.amplitude_cutoff = self.cutoff if screen_tiles else 0.0
         self.empty = np.empty(0)
         self.empty_mask = np.empty(0,dtype=bool)
         self.kernel = _load_kernel()
@@ -138,7 +141,7 @@ class FortranGrid:
         if self.ng:
             self.kernel(self.ng,self.na,self.nf,self.points,self.centers,self.ranges,self.orders,self.exponents,
                         self.norms,self.rowptr,self.columns,rho,self.weights,mask,coeff,trial,model is not None,
-                        positive,order,self.cutoff,self.block_size,tile,self.workers,
+                        positive,order,self.cutoff,self.amplitude_cutoff,self.block_size,tile,self.workers,
                         promol,ctypes.byref(value),gradient,hessian,ctypes.byref(status))
         if status.value:
             return None
