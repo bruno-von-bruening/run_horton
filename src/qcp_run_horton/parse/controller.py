@@ -62,6 +62,7 @@ class WaveFunction(BaseModel):
 class DensityInput(BaseModel):
     wave_function: WaveFunction
     density_file: str | None = None
+    keep_density: bool = Field(default=False, description="Keep the generated density checkpoint after a successful job.")
 
     @field_validator("wave_function", mode="before")
     @classmethod

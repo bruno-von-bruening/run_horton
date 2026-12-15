@@ -88,15 +88,15 @@ def main(
         controller.density.density_file = str(directory / controller.density.density_file)
 
     if script_tobegenerated is not None:
-        from .generate_script import write_script
-        script = write_script(controller, script_tobegenerated, input_directory=directory)
+        from .generate_script import prepare_script
+        script, generated_density = prepare_script(controller, script_tobegenerated, input_directory=directory)
         if execute:
             import subprocess
             import sys
             from .postprocess import postprocess
 
             subprocess.run([sys.executable, str(script)], check=True)
-            postprocess(controller)
+            postprocess(controller, generated_density=generated_density)
         return
 
     # Dispatch the validated controller to the calculation runner.

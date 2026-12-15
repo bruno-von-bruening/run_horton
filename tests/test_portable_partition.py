@@ -97,6 +97,15 @@ def test_provided_density_is_reused(tmp_path, monkeypatch):
     assert archive.name in script.read_text()
     assert archive.read_bytes() == before
 
+    # A wrapper run with the default cleanup policy preserves the supplied archive.
+    config = {"method": "GISA", "density": density}
+    (tmp_path / "reuse.yml").write_text(yaml.safe_dump(config))
+    cli = Path(__file__).resolve().parents[1] / "bin/run_horton_wpart.py"
+    subprocess.run([sys.executable, cli, "reuse.yml", "--exc"], cwd=tmp_path, check=True)
+    assert archive.read_bytes() == before
+    manifest = yaml.safe_load((tmp_path / "store_results.yml").read_text())
+    assert Path(manifest["files"]["density"]) == archive
+
     # An explicit, incompatible grid must fail before publishing a script.
     mismatch = horton_wpart_controller(method="GISA", density=density, grid={})
     with pytest.raises(ValueError, match="Grid configuration"):
@@ -104,7 +113,8 @@ def test_provided_density_is_reused(tmp_path, monkeypatch):
     assert not (tmp_path / "mismatch.py").exists()
 
 
-def test_wrapper_exports_from_saved_results(tmp_path):
+@pytest.mark.parametrize("keep", [False, True])
+def test_wrapper_exports_from_saved_results(tmp_path, keep):
     from shutil import copyfile
     from qcp_objects.objects.isa import Stockholder_Partitioning
     from qcp_objects.objects.properties import DistributedMultipoleMoments
@@ -115,6 +125,8 @@ def test_wrapper_exports_from_saved_results(tmp_path):
     copyfile(root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk", wave)
     config = dict(method="LISA", basis="gbasis0", lmax=5, wfn_file=wave.name,
                   hardware_setup={"num_threads": 1})
+    if keep:
+        config["density"] = {"wave_function": config.pop("wfn_file"), "keep_density": True}
     (tmp_path / "job.yml").write_text(yaml.safe_dump(config))
     cli = [sys.executable, str(root / "bin/run_horton_wpart.py"), "job.yml"]
     env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(root / "src"), os.environ.get("PYTHONPATH", ""))))
@@ -129,10 +141,25 @@ def test_wrapper_exports_from_saved_results(tmp_path):
     midpoint = np.mean(stockholder.centers, axis=0)
     np.testing.assert_allclose(stockholder.partition_weights(midpoint), [0.5, 0.5], atol=1e-5)
 
+    # The default removes only the generated NPZ. The saved script can still replay.
+    archives = list((tmp_path / "job_script.py.inputs").glob("*.npz"))
+    assert len(archives) == int(keep)
+    assert ("density" in files) == keep
+    if keep:
+        assert archives == [Path(files["density"])]
+    else:
+        replay = tmp_path / "replay"
+        replay.mkdir()
+        subprocess.run([sys.executable, tmp_path / "job_script.py"], cwd=replay, env=env, check=True)
+        reference = yaml.safe_load((tmp_path / files["multipoles"]).read_text())
+        actual = yaml.safe_load((replay / files["multipoles"]).read_text())
+        for saved, regenerated in zip(reference["sites"], actual["sites"], strict=True):
+            np.testing.assert_allclose(saved["spherical"], regenerated["spherical"], rtol=0, atol=1e-10)
+
     # Replay the exports from raw results after the job and its inputs have been removed.
     exports = [tmp_path / files[name] for name in ("moments", "solution")]
     expected = [path.read_bytes() for path in exports]
-    for path in [*exports, wave, Path(files["density"]), tmp_path / "job_script.py"]:
+    for path in [*exports, wave, *archives, tmp_path / "job_script.py"]:
         path.unlink()
     subprocess.run([*cli, "--postprocess"], cwd=tmp_path, env=env, check=True)
     assert [path.read_bytes() for path in exports] == expected

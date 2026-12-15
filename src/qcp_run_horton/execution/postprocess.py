@@ -14,7 +14,7 @@ def export_orient(data, filename, decimals):
                                             coordinate_decimal_places=max(10, decimals), df_type=data["method"])
 
 
-def postprocess(controller, manifest_file=None):
+def postprocess(controller, manifest_file=None, *, generated_density=None):
     # Read the site's native spherical components without converting Cartesian values.
     manifest_path = Path(manifest_file or controller.output.results_file)
     manifest_yaml = YAML()
@@ -33,5 +33,13 @@ def postprocess(controller, manifest_file=None):
     solution_file = controller.output.solution_file
     stockholder.write_solution(solution_file)
     manifest["files"]["solution"] = solution_file
+
+    # Only a running wrapper supplies the path of its own generated checkpoint.
+    discard = generated_density is not None and not controller.density.keep_density
+    if discard:
+        manifest["files"].pop("density", None)
+        manifest["settings"]["density"]["density_file"] = None
     manifest_yaml.dump(manifest, manifest_path)
+    if discard:
+        Path(generated_density).unlink(missing_ok=True)
     return filename

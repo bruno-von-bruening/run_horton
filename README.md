@@ -84,6 +84,12 @@ Set `density_block_size: 1024` under `kernel_settings` in the controller YAML to
 selects the batch size using its timing data and the available threads.
 `hardware_setup.num_threads` caps the threads available to density evaluation.
 
+A wrapper run removes its generated density and grid NPZ after successful
+postprocessing. Set `density.keep_density: true` to retain it for another job.
+A checkpoint supplied via `density.density_file` is always kept. Generating a
+script without executing it leaves its inputs available. After wrapper cleanup,
+the standalone script can regenerate the samples from the FCHK in memory.
+
 ## Threads and memory
 
 Set `num_threads: 4` under `hardware_setup` in the controller YAML to limit

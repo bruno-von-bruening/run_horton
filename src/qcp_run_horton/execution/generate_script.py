@@ -41,6 +41,13 @@ def format_setting(value):
 
 
 def write_script(controller, filename, *, config_metadata=None, input_directory=None):
+    """Write a standalone job and leave its inputs available for later execution."""
+    path, _ = prepare_script(controller, filename, config_metadata=config_metadata, input_directory=input_directory)
+    return path
+
+
+def prepare_script(controller, filename, *, config_metadata=None, input_directory=None):
+    """Return the standalone file and the checkpoint prepared by its wrapper."""
     # Embed ordinary Python values, including integer element keys.
     settings = controller.model_dump(exclude={"output"}, mode="python")
     options = settings.pop("density")
@@ -95,10 +102,10 @@ def write_script(controller, filename, *, config_metadata=None, input_directory=
         config_metadata = dict(hash_of_config_file=sha256(controller.model_dump_json().encode()).hexdigest(),
                                qcp_run_horton_version=__version__)
     sections = job_sections(path, method, controller.grid, options, settings,
-                            output_files, config_metadata)
+                            output_files, config_metadata, generated_density=not controller.density.density_file)
 
     path.write_text("\n\n".join(sections) + "\n")
-    return path
+    return path, None if controller.density.density_file else Path(options["density_file"])
 
 
 def partition_setup(method, settings):
@@ -176,7 +183,7 @@ def result_helpers(method, settings):
     return [*helpers, "\n".join(lines)]
 
 
-def job_sections(path, method, model, options, settings, output_files, config_metadata):
+def job_sections(path, method, model, options, settings, output_files, config_metadata, *, generated_density):
     # Keep the editable inputs and the job workflow ahead of implementation details.
     memory = settings["hardware_setup"]["memory_limit"]
     packages = ["horton-part", "numpy", "qc-grid", "qc-iodata", "ruamel.yaml", "PyYAML", "threadpoolctl"]
@@ -214,6 +221,9 @@ def job_sections(path, method, model, options, settings, output_files, config_me
                          ("output_files", output_files)):
         sections.append(f"{name} = {format_setting(values)}")
     workflow = dedent(getsource(partition_workflow).split("\n", 1)[1])
+    if generated_density:
+        # A wrapper-owned archive may have been cleaned up after the original job.
+        workflow = workflow.replace("if density_drop is None:", "if density_drop is None or not (script_directory / density_drop).is_file():")
     fit_helpers, setup = partition_setup(method, settings)
     workflow = workflow.replace("    partition = create_job_partition()", indent(setup, "    "))
 

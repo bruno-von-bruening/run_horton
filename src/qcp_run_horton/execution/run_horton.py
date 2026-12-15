@@ -8,15 +8,10 @@ import numpy as np
 import os, sys , glob, re, json 
 
 #; sys.path.insert(1,'/home/bruno/opt/lisa_cheng_test/docs/notebooks')
-#from setup import prepare_argument_dict, prepare_grid_and_dens, print_results
 from horton_part import BasisFuncHelper, GaussianISAWPart, LinearISAWPart, MBISWPart
 import pickle 
 
 import horton_part.core.basis as horton_basis
-from qcp_density_operations.density_eval import DensityEvaluator
-from qcp_density_operations.grid_settings import MolecularGridSettings
-from iodata import load_one
-from pydantic import FilePath
 import yaml
 
 from .util import stamp
@@ -29,38 +24,6 @@ from qcp_global_utils.encoding_and_conversion.encoding import nuclear_charge_to_
 from qcp_global_utils.environment import val_call
 
 # setups
-#
-@val_call
-def prepare_grid_and_dens(
-    filename: FilePath,
-    grid_settings: MolecularGridSettings | None = None,
-    block_size: int | None = None,
-    *,
-    max_threads: int | None = None,
-):
-    """Prepare molecular grid and density."""
-    # Read the wavefunction from the validated path.
-    mol = load_one(str(filename))
-
-    # Specify the integration grid
-    grid = (grid_settings or MolecularGridSettings()).build(mol)
-
-    # Prefer the correlated spin-summed matrix when evaluating the density on this grid.
-    for key in ("post_scf_ao", "post_scf", "scf"):
-        if key in mol.one_rdms:
-            matrix = mol.one_rdms[key]
-            break
-    else:
-        raise ValueError("The wavefunction contains no spin-summed density matrix")
-
-    # Sample the ordered grid in one request so the provider can choose its batches.
-    evaluator = DensityEvaluator(mol, density_matrix=matrix, batch_size=block_size, max_threads=max_threads)
-    rho = evaluator.evaluate(grid.points)
-    nelec = grid.integrate(rho)
-    print(f"The number of electrons: {nelec}")
-    print(f"Coordinates of the atoms \n {mol.atcoords}")
-    print(f"Atomic numbers of the atom \n {mol.atnums}")
-    return mol, grid, rho
 #
 def prepare_argument_dict(mol, grid, rho, lmax=4, solver_settings=None):
     """Prepare basic input arguments for all AIM methods."""
@@ -275,7 +238,8 @@ def _execute_horton(controller):
     # A direct job needs its generated checkpoint only while it is fitting.
     with threadpool_limits(limits=controller.hardware_setup.num_threads), TemporaryDirectory() as directory:
         wavefunction = unpack_wavefunction(Path(controller.wfn_file), Path(directory))
-        checkpoint = prepare_job_density(controller, wavefunction, Path(directory), memory_scoped=True)
+        density_directory = Path.cwd() if controller.density.keep_density else Path(directory)
+        checkpoint = prepare_job_density(controller, wavefunction, density_directory, memory_scoped=True)
         mol, grid, rho, _ = read_density_checkpoint(checkpoint)
 
         # Fit the partition and write its outputs under the same limits.
