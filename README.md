@@ -129,6 +129,9 @@ On Linux with a systemd user session, set `memory_limit: 8G` under
 Python, native libraries, and child processes. The kernel can terminate the job
 if its memory cannot be kept within the cap.
 
+If a memory-scoped process exits with SIGKILL, the runner reports the
+configured ceiling and a possible memory-limit kill.
+
 ## Atomic multipoles
 
 LISA and MBIS calculate through rank four by default. Use `--lmax 5` or

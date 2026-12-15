@@ -104,7 +104,7 @@ def prepare_job_density(controller, wavefunction, directory, *, memory_scoped=Fa
     threads = controller.hardware_setup.num_threads
     block_size = controller.kernel_settings.density_block_size
     if limit and not memory_scoped:
-        from qcp_global_utils.shell_processes.memory_scope import run_in_memory_scope
+        from .memory_limit import run_with_memory_limit
         with tempfile.TemporaryDirectory() as temporary:
             recipe = pathlib.Path(temporary) / "grid.yml"
             recipe.write_text(yaml.safe_dump(settings.model_dump()))
@@ -120,7 +120,7 @@ def prepare_job_density(controller, wavefunction, directory, *, memory_scoped=Fa
                 argv += ["--max-threads", str(threads)]
                 argv = ["env", f"OMP_NUM_THREADS={threads}", f"OPENBLAS_NUM_THREADS={threads}",
                         f"MKL_NUM_THREADS={threads}", *argv]
-            run_in_memory_scope(argv, limit)
+            run_with_memory_limit(argv, limit)
         return path
 
     def report_first_batch(count):

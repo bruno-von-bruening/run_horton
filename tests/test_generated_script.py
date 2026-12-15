@@ -104,6 +104,29 @@ def test_generated_blocked_lisa_backend(tmp_path, monkeypatch, backend):
     assert expected in log
 
 
+@pytest.mark.parametrize("status", [-9, 137, 1])
+def test_memory_scope_error_reports_killed_job(monkeypatch, status):
+    from qcp_global_utils.shell_processes import memory_scope
+    from qcp_run_horton.execution.memory_limit import run_with_memory_limit
+
+    # Simulate both ways a killed process can be reported and an ordinary error.
+    failure = subprocess.CalledProcessError(status, ["systemd-run"])
+
+    def fail(argv, limit):
+        assert limit == "8G"
+        raise failure
+
+    monkeypatch.setattr(memory_scope, "run_in_memory_scope", fail)
+    if status == 1:
+        with pytest.raises(subprocess.CalledProcessError) as error:
+            run_with_memory_limit(["python", "input_script.py"], "8G")
+        assert error.value is failure
+    else:
+        with pytest.raises(RuntimeError, match="killed while running under the 8G memory ceiling") as error:
+            run_with_memory_limit(["python", "input_script.py"], "8G")
+        assert error.value.__cause__ is failure
+
+
 @pytest.mark.parametrize("method", ["LISA", "MBIS"])
 def test_standalone_script(tmp_path, monkeypatch, method):
     # Generate from YAML with a custom basis and output filename.

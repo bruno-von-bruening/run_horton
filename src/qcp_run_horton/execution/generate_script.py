@@ -16,7 +16,7 @@ from .portable_grid import grid_construction
 from ..util import generated_file_header
 from .gisa import set_gisa_basis
 from ..methods import CUSTOM_GLOBAL_SOLVERS, HORTON_GLOBAL_SOLVERS, GLOBAL_LISA_SOLVERS, partition_method
-from . import density_checkpoint, function_for_import_in_script, stockholder
+from . import density_checkpoint, function_for_import_in_script, memory_limit, stockholder
 from .function_for_import_in_script import (
     cvxopt_rescaled, _sample_density, isa_radial_data, load_wavefunction, make_pro_atom_basis,
     partition_workflow, report_electron_count, report_progress,
@@ -317,17 +317,18 @@ def job_sections(path, method, model, options, settings, grid_explicit, output_f
     helpers.extend(result_helpers(method, settings))
     # The wrapper already applies the cap. Direct execution enters it once before fitting.
     if memory:
-        imports.add("from qcp_global_utils.shell_processes.memory_scope import run_in_memory_scope")
+        imports.add("from qcp_global_utils.shell_processes import memory_scope")
+        helpers.append(getsource(memory_limit.run_with_memory_limit))
         launch = (
             'entry = "import runpy, sys; runpy.run_path(sys.argv[1], init_globals=dict(memory_scoped=True))"\n'
-            'run_in_memory_scope([sys.executable, "-c", entry, __file__], part_settings["hardware_setup"]["memory_limit"])'
+            'run_with_memory_limit([sys.executable, "-c", entry, __file__], part_settings["hardware_setup"]["memory_limit"])'
         )
         workflow = ('if part_settings["hardware_setup"]["memory_limit"] and not globals().get("memory_scoped"):\n'
                     + indent(launch, "    ") + "\nelse:\n" + indent(workflow, "    "))
 
     # Import the names used by the emitted functions, preserving aliases and submodules.
     names = {node.id for source in [workflow, *timing, *helpers] for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Name)}
-    for module in (function_for_import_in_script, density_checkpoint, shared_grid, stockholder):
+    for module in (function_for_import_in_script, density_checkpoint, shared_grid, stockholder, memory_limit):
         for node in ast.parse(getsource(module)).body:
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
                 continue

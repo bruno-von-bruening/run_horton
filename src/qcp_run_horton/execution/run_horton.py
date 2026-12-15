@@ -8,6 +8,7 @@ from qcp_run_horton.parse.controller import horton_wpart_controller
 from .function_for_import_in_script import Timer, report_progress
 from .run_logging import run_logging
 from .generate_script import prepare_script
+from .memory_limit import run_with_memory_limit
 from .postprocess import postprocess
 
 
@@ -35,9 +36,8 @@ def run_horton(controller: str | Path | horton_wpart_controller, *, script_name=
         if model.hardware_setup.memory_limit is None:
             runpy.run_path(str(script))
         else:
-            from qcp_global_utils.shell_processes.memory_scope import run_in_memory_scope
-            run_in_memory_scope([sys.executable, "-m", "qcp_run_horton.execution.run_logging", str(script)],
-                                model.hardware_setup.memory_limit)
+            run_with_memory_limit([sys.executable, "-m", "qcp_run_horton.execution.run_logging", str(script)],
+                                  model.hardware_setup.memory_limit)
         with Timer().time(f"Postprocessing {model.method} results"):
             postprocess(model, generated_density=checkpoint)
         report_progress(f"Output files are listed in {model.output.results_file}")
