@@ -27,9 +27,9 @@ def test_job_memory_scope(tmp_path, monkeypatch):
         calls.append((json.loads(Path(argv[3]).read_text()), limit))
 
     monkeypatch.setattr(memory_scope, "run_in_memory_scope", capture)
-    run_horton.run_horton(controller, "example.fchk", "MBIS", None)
+    run_horton.run_horton(controller)
     assert len(calls) == 1
-    assert calls[0][0]["controller"]["method"] == "MBIS"
+    assert calls[0][0]["method"] == "MBIS"
     assert calls[0][1] == "512M"
 
 
@@ -37,9 +37,9 @@ def test_generated_thread_setting(tmp_path, monkeypatch):
     # Exercise argument parsing and template serialization together.
     script = Path(__file__).resolve().parents[1] / "bin/run_horton_wpart.py"
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", [str(script)])
+    monkeypatch.setattr(sys, "argv", [str(script), "--example"])
     runpy.run_path(str(script), run_name="__main__")
-    config = yaml.safe_load(next(tmp_path.glob("*.yaml")).read_text())
+    config = yaml.safe_load(next(tmp_path.glob("*.yml")).read_text())
     assert config["hardware_setup"] == {"num_threads": None, "memory_limit": None}
 
 
@@ -51,6 +51,8 @@ def test_partition_thread_limit(tmp_path, monkeypatch, threads):
     config = dict(method="MBIS", wfn_file=str(wfn), hardware_setup={"num_threads": threads}, grid=grid)
     monkeypatch.chdir(tmp_path)
     Path("input.yaml").write_text(yaml.safe_dump(config))
+    unrelated = Path("tmp.other-job")
+    unrelated.write_text("unrelated")
 
     # Inspect the numerical libraries while the partition is being calculated.
     expected = threads
@@ -66,6 +68,8 @@ def test_partition_thread_limit(tmp_path, monkeypatch, threads):
 
     # Verify the run metadata and the calling process's restored thread limits.
     assert json.loads(Path("results.json").read_text())["num_threads"] == expected
+    assert yaml.safe_load(Path("input.yaml").read_text())["hardware_setup"]["num_threads"] == expected
+    assert unrelated.read_text() == "unrelated"
     current = {p["filepath"]: p["num_threads"] for p in threadpool_info()}
     assert previous.items() <= current.items()
 

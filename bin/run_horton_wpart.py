@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 import argparse
+import sys
 
 from qcp_run_horton import __version__
 from qcp_run_horton.methods import PARTITION_METHODS
@@ -8,48 +9,50 @@ exc_flag='exc'
 
 
 def parser():
-    # ARGPARSE
-    description='DESCRIPTION:\nThis script runs partitioning according to the HORTON wpart extension.'+ \
-    'If not input file is provided a example input file will be printed. If excution is requested (see flag below) then defaults will be chosen'
-    epilog=f"RUN INSTRUCTION:\nJust get a dummy input file by running:\n\t{__file__}\nChange the dummy input file and run\n\t"
-    f"{__file__} -inp <*.inp>"
-    par=argparse.ArgumentParser(formatter_class=argparse.RawTextHelpFormatter,
-        description=description, epilog=epilog,
+    # Describe the two ways to start a job.
+    par = argparse.ArgumentParser(
+        description="Generate and run HORTON-Part partitioning jobs from controller YAML."
     )
+
     # Add the arguments
     addar=par.add_argument
     addar("--version", "--version-info", "--version_info", "-vinfo", action="version", version=__version__)
-    addar('inp', nargs='?', help='Input file (a default input file will be generated if function is run without options)')
+    addar('inp', nargs='?', help='Controller YAML file')
+    addar('--example', action='store_true', help='Write horton_wpart_controller.yml in the current directory')
     addar('--method', help=f"Partitioning method", default=None, type=str.upper, choices=PARTITION_METHODS)
     addar('--basis', help='LISA or GISA radial basis, e.g. gbasis0 (HORTON-Part default) or set2-11-ravqz', default=None)
     addar('--wfn', type=str, help=f"Wave Function file")
     addar('--lmax', type=int, choices=(4, 5), help="Maximum atomic multipole rank (5 includes 32-poles)")
     addar(f"--{exc_flag}", action='store_true', help=f"Execute the calculation")
     
-    # Parse the args
-    args=par.parse_args()
+    # Show usage before importing calculation dependencies.
+    if len(sys.argv) == 1:
+        par.print_help()
+        return
+    args = par.parse_args()
+    if args.example and (args.inp or args.exc):
+        par.error("--example cannot be combined with an input file or --exc")
 
-    def get_args(tag):
-        return vars(args)[tag]
-    inp_fi=args.inp
-    method=args.method
-    basis=args.basis
-    if not basis is None:
-        if basis.lower()=='none': basis=None
-    execute=get_args(exc_flag)
-    wfn_file=args.wfn
+    # Controller settings can be supplied when writing an example.
+    settings = dict(method=args.method, basis=args.basis, wfn_file=args.wfn, lmax=args.lmax)
+    supplied = {key: value for key, value in settings.items() if value is not None}
+    if not args.example and supplied:
+        paths = {}
+        fields = [paths.get(key, key) for key in supplied]
+        par.error(f"Set {', '.join(fields)} in the controller YAML or supply these options with --example")
+    if not args.example and not args.inp:
+        par.error("Supply a controller YAML or use --example")
 
-    kwargs={}
-    kwargs.update( take_defaults= (inp_fi is None))
-
-
-    # Load the calculation dependencies only when running the command.
+    # Generate the editable example or dispatch the requested calculation.
     from qcp_run_horton.execution.main import main
-    main(inp_fi, method=method, basis=basis,
-         wfn_file=wfn_file, execute=execute, lmax=args.lmax, **kwargs)
-    if not execute:
-        print(f"Execution flag was not activated. (activate with --{exc_flag})")
 
-if __name__=='__main__':
+    if args.example:
+        if str(supplied.get("basis")).lower() == "none":
+            supplied.pop("basis", None)
+        main(execute=False, **supplied)
+    else:
+        main(args.inp, execute=args.exc)
+
+
+if __name__ == "__main__":
     parser()
-

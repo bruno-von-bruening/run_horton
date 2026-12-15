@@ -1,5 +1,7 @@
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
+
 from threadpoolctl import threadpool_limits
 
 import numpy as np
@@ -18,7 +20,7 @@ from pydantic import FilePath
 from scipy.special import gamma # for some HORTON style equation
 import json 
 
-from .util import stamp 
+from .util import process_mp2_and_cc_file, stamp
 
 from qcp_run_horton.util.import_helper import molecular_radial_basis, radial_atomic_basis
 from qcp_run_horton.methods import partition_method
@@ -342,33 +344,44 @@ def exc_partition(mol, grid, rho, method:str, basis=None, solver=None, lmax=4):
     part.do_moments()
     return part
 
-def run_horton(controller, wfn_fi, method, basis, solver=None):
-    """ Run horton for the provided input """
+def run_horton(controller: horton_wpart_controller):
+    """Run one HORTON calculation using the controller's hardware settings.
+
+    With a memory cap, launch this module in a scoped child process and wait
+    for it to finish. Its entry point reads the saved controller and calls
+    _execute_horton. A child failure propagates to the caller.
+    Without a cap, call _execute_horton directly in the current process.
+    """
+
+    # A capped job runs this module as a script through its __main__ entry point.
     limit = controller.hardware_setup.memory_limit
     if limit is not None:
         from qcp_global_utils.shell_processes.memory_scope import run_in_memory_scope
 
-        # Send the validated controller to a child process inside the memory scope.
-        request = dict(controller=controller.model_dump(mode="json", exclude_unset=True), arguments=dict(wfn_fi=str(wfn_fi), method=method, basis=basis, solver=solver))
+        # Pass the current job options to the child process.
         with TemporaryDirectory() as directory:
             path = Path(directory) / "job.json"
-            path.write_text(json.dumps(request), encoding="utf-8")
+            path.write_text(controller.model_dump_json(exclude_unset=True), encoding="utf-8")
             run_in_memory_scope([sys.executable, "-m", "qcp_run_horton.execution.run_horton", str(path)], limit)
-        return
+    else:
+        _execute_horton(controller)
 
-    _execute_horton(controller, wfn_fi, method, basis, solver)
 
-
-def _execute_horton(controller, wfn_fi, method, basis, solver=None):
-    # Scope the native thread limits to this calculation.
-    with threadpool_limits(limits=controller.hardware_setup.num_threads):
-        mol, grid, rho = prepare_grid_and_dens(wfn_fi, grid_settings=controller.grid)
+def _execute_horton(controller):
+    # The density helper writes beside its input, so stage the FCHK in a private directory.
+    source = Path(controller.wfn_file)
+    with threadpool_limits(limits=controller.hardware_setup.num_threads), TemporaryDirectory() as directory:
+        staged = Path(directory) / source.name
+        copyfile(source, staged)
+        wavefunction = process_mp2_and_cc_file(str(staged))
+        mol, grid, rho = prepare_grid_and_dens(wavefunction, grid_settings=controller.grid)
 
         # Fit the partition and write its outputs under the same limits.
-        partition = exc_partition(mol, grid, rho, method=method, basis=basis, solver=solver, lmax=controller.lmax)
+        partition = exc_partition(mol, grid, rho, method=controller.method, basis=controller.basis,
+                                  solver=controller.solver, lmax=controller.lmax)
         save_part(partition, controller, save_objs='all')
 
 if __name__ == "__main__":
     # Run the requested calculation inside the scope created by qcp_global_utils.
-    request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    _execute_horton(horton_wpart_controller(**request["controller"]), **request["arguments"])
+    controller = horton_wpart_controller.model_validate_json(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    _execute_horton(controller)

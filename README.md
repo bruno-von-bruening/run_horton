@@ -18,7 +18,8 @@ See the [installation guide](install/INSTALL.md) to update an existing environme
 # How to Run
 ```
     # activate the environment and run at any place (just provide valide path to fchk)
-    run_horton_wpart.py --exc --wfn <path-to-.fchk-file>
+    run_horton_wpart.py --example --wfn molecule.fchk
+    run_horton_wpart.py horton_wpart_controller.yml --exc
 ```
 
 Generated input YAML uses the `ultrafine` angular preset, which selects the
@@ -63,5 +64,5 @@ basis or `--basis set2-11-avqz` for the bundled `set2-11-ravqz` basis.
 Use `--basis gbasis0` for HORTON-Part’s built-in GISA Gaussian basis. Omitting
 `--basis` also selects the HORTON-Part default.
 The package includes the CamCASP-derived radial basis `set2-11-ravqz`.
-Select it with `run_horton_wpart.py --method LISA --basis set2-11-ravqz --wfn <file.fchk> --exc`.
+Select it in the controller with `basis: set2-11-ravqz`.
 See the [basis notes](basis/BASIS.md) for element coverage, local overrides, and the CamCASP comparison test.

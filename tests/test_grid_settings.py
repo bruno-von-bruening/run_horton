@@ -12,7 +12,7 @@ def test_generated_grid_defaults(tmp_path, monkeypatch):
     # Generate the same editable input file as the CLI.
     monkeypatch.chdir(tmp_path)
     main(execute=False)
-    template = next(tmp_path.glob("*.yaml")).read_text()
+    template = next(tmp_path.glob("*.yml")).read_text()
     settings = yaml.safe_load(template)
     assert settings["grid"]["radial"] == {
         "scheme": "exponential", "points": 200, "rmin": 0.0005, "rmax": 20.0,
@@ -20,9 +20,8 @@ def test_generated_grid_defaults(tmp_path, monkeypatch):
     assert settings["grid"]["angular"] == {"scheme": "pruned", "preset": "ultrafine"}
     assert {"ang_grid", "rad_grid_dens"}.isdisjoint(settings)
 
-    # Apply the commented radial option to the generated grid.
-    alternatives = "\n".join(line[2:] for line in template.splitlines() if line.startswith("#   "))
-    grid = MolecularGrid(**(settings["grid"] | yaml.safe_load(alternatives)))
+    # Explicit Becke selection uses the radial model's defaults.
+    grid = MolecularGrid(**(settings["grid"] | {"radial": {"scheme": "becke"}}))
     assert grid.radial.scheme == "becke" and grid.radial.scale == 1.5
     assert grid.angular.scheme == "pruned" and grid.angular.preset == "ultrafine"
 

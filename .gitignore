@@ -54,3 +54,6 @@ kld_history.json
 solution.json
 *_charges.txt
 *_moments.txt
+
+# Generated controller example
+horton_wpart_controller.yml

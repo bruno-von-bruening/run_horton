@@ -12,4 +12,4 @@ activate_conda_env() {
 
 conda_env=run_horton
 activate_conda_env ${conda_env}
-run_horton_wpart.py --method LISA --wfn ../../example_files/pbe0_aug-cc-pVDZ_h2.fchk --exc
+run_horton_wpart.py --example --method LISA --wfn ../../example_files/pbe0_aug-cc-pVDZ_h2.fchk && run_horton_wpart.py horton_wpart_controller.yml --exc

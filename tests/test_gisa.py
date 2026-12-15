@@ -19,12 +19,14 @@ def test_gisa_cli(tmp_path, monkeypatch):
         directory.mkdir()
         monkeypatch.chdir(directory)
         monkeypatch.delenv("RUN_HORTON_HOME", raising=False)
-        args = [str(script), "--method", "GISA", "--basis", basis, "--wfn", str(wavefunction), "--exc"]
+        args = [str(script), "--example", "--method", "GISA", "--basis", basis, "--wfn", str(wavefunction)]
         monkeypatch.setattr(sys, "argv", args)
+        runpy.run_path(str(script), run_name="__main__")
+        monkeypatch.setattr(sys, "argv", [str(script), "horton_wpart_controller.yml", "--exc"])
         runpy.run_path(str(script), run_name="__main__")
 
         # Verify the basis size, default solver and one electron on each H atom.
-        config = yaml.safe_load(Path("horton_wpart_controller_example.yaml").read_text())
+        config = yaml.safe_load(Path("horton_wpart_controller.yml").read_text())
         assert config["solver"] == "quadprog"
         solution = json.loads(Path("solution.json").read_text())
         populations = np.array([site["coefficients"] for site in solution["basis_expansions"]])

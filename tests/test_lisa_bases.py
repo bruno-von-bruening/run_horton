@@ -50,8 +50,10 @@ def test_lisa_basis_calculation(basis, shell_count, tmp_path, monkeypatch):
     wavefunction = root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("RUN_HORTON_HOME", raising=False)
-    monkeypatch.setattr(sys, "argv", [str(script), "--method", "LISA", "--basis", basis,
-                                      "--wfn", str(wavefunction), "--exc"])
+    monkeypatch.setattr(sys, "argv", [str(script), "--example", "--method", "LISA", "--basis", basis,
+                                      "--wfn", str(wavefunction)])
+    runpy.run_path(str(script), run_name="__main__")
+    monkeypatch.setattr(sys, "argv", [str(script), "horton_wpart_controller.yml", "--exc"])
     runpy.run_path(str(script), run_name="__main__")
 
     # Verify that both fitted atoms used the requested radial expansion.
