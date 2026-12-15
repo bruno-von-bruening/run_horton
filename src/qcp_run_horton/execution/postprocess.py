@@ -11,6 +11,7 @@ from qcp_objects.file_readers.camcasp_reader import read_mom_file
 from qcp_objects.objects.isa import Stockholder_Partitioning
 from qcp_objects.objects.properties import DistributedMultipoleMoments
 
+from .lisa_diagnostics import write_kld_derivatives
 from qcp_run_horton.moments import eval_aim_moments
 
 
@@ -31,6 +32,9 @@ def aim_distribution(stockholder, manifest):
         with np.load(checkpoint, allow_pickle=False) as sample:
             if not np.array_equal(stockholder.centers, sample["atcoords"]):
                 raise ValueError("Stockholder centers differ from density checkpoint coordinates")
+            if manifest["settings"]["method"].upper() == "LISA":
+                files["kld_derivatives"] = "kld_derivatives.yml"
+                write_kld_derivatives(files["kld_derivatives"], files["weights"], sample, manifest["settings"])
             values = eval_aim_moments(sample["points"], sample["weights"], sample["density"],
                                       stockholder, sample["atcorenums"], max_rank=rank)
         manifest["aim_weights_sha256"] = weights_hash

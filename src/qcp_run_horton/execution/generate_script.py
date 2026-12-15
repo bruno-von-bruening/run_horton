@@ -11,6 +11,7 @@ import numpy as np
 import yaml
 from qcp_density_operations import grid_settings as shared_grid
 
+from .lisa_diagnostics import write_coefficient_history
 from .portable_grid import grid_construction
 
 from ..util import generated_file_header
@@ -224,6 +225,12 @@ def result_helpers(method, settings):
                       '            result_files["iteration_weights"] = str(history.weights_path)'])
     else:
         lines.append('        ' + save_history)
+
+    if method == "LISA":
+        helpers.append(getsource(write_coefficient_history))
+        lines.extend(['        result_files["coefficient_history"] = "coefficient_history.yml"',
+                      '        write_coefficient_history(result_files["coefficient_history"], partition.initial_propars_modified,',
+                      '                                  partition.history_propars, partition["propars"])'])
 
     # Write the manifest after the timer has recorded the output stage.
     lines.extend(['', '    settings = ruamel.yaml.comments.CommentedMap(part_settings, grid=grid_settings, density=sources, reproducibility=reproducibility_settings)'])

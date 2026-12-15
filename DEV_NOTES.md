@@ -16,3 +16,4 @@ HORTON's separately integrated real spherical components. For a Cartesian
 translation with qcp_objects, multiply each rank by its Stone factor
 `(2l - 1)!! / l!` and request `keep_traces=True`. Divide by that factor to
 compare the translated result to a primitive Cartesian density integral.
+

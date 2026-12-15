@@ -65,6 +65,8 @@ horton_wpart_controller.yml
 !test_*_script.py
 *.py.inputs/
 kld_history.yml
+kld_derivatives.yml
+coefficient_history.yml
 *.weights.bin
 results.yml
 store_results.yml
