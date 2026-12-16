@@ -31,7 +31,7 @@ def parser():
 
     # Add the arguments
     addar=par.add_argument
-    addar("--version", "--version-info", "--version_info", "-vinfo", action="version", version=__version__)
+    addar("--version", action="version", version=__version__)
     addar('inp', nargs='?', help='Controller YAML file')
     addar('--postprocess', action='store_true', help='Write ORIENT moments and QCP stockholder weights from existing job results')
     addar('--example', action='store_true', help='Write horton_wpart_controller.yml in the current directory')
@@ -75,8 +75,6 @@ def parser():
     from qcp_run_horton.execution.main import main
 
     if args.example:
-        if str(supplied.get("basis")).lower() == "none":
-            supplied.pop("basis", None)
         main(execute=False, **supplied)
     else:
         main(args.inp, execute=args.exc, script_tobegenerated=args.script_name)
