@@ -1,0 +1,50 @@
+from itertools import combinations_with_replacement
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import lzma
+import yaml
+
+molecule water {
+    0 1
+    O   0.00000000   0.00000000   0.00000000
+    H   0.00000000   0.75672341   0.58209493
+    H   0.00000000  -0.75672341   0.58209493
+    units angstrom
+    symmetry c1
+    no_com
+    no_reorient
+}
+
+# Use the same RHF density for the checkpoint and analytic molecular moments.
+set {
+    basis sto-3g
+    reference rhf
+    scf_type pk
+    e_convergence 1e-12
+    d_convergence 1e-12
+}
+origin = [0.0, 0.0, 0.0]
+set_options({"properties_origin": origin})
+energy_hartree, wfn = energy("hf", return_wfn=True)
+oeprop(wfn, "MULTIPOLE(5)", title="REFERENCE")
+
+# Archive the wavefunction and store the nuclear-plus-electronic moments in atomic units.
+archive = Path("water.fchk.xz")
+with TemporaryDirectory() as scratch:
+    checkpoint = Path(scratch) / "water.fchk"
+    fchk(wfn, str(checkpoint))
+    archive.write_bytes(lzma.compress(checkpoint.read_bytes()))
+moments = {"charge": float(wfn.molecule().molecular_charge())}
+for rank, prop in enumerate(("DIPOLE", "QUADRUPOLE", "OCTUPOLE", "HEXADECAPOLE", "32-POLE"), start=1):
+    tensor = wfn.variable(f"REFERENCE {prop}")
+    for indices in combinations_with_replacement(range(3), rank):
+        label = "".join("xyz"[i] for i in indices)
+        moments[label] = float(tensor[indices])
+
+storage = {
+    "settings": {"method": "HF", "basis": "STO-3G", "psi4_version": psi4.__version__},
+    "files": {"final_fchk": archive.name},
+    "results": {"energy_hartree": energy_hartree, "origin_bohr": origin,
+                "moment_unit": "e * bohr^rank", "primitive_cartesian_moments": moments},
+}
+Path("STORAGE_water.yml").write_text(yaml.safe_dump(storage, sort_keys=False))
