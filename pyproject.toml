@@ -10,9 +10,8 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 
-# [project.scripts]
-[tool.setuptools]
-script-files = ["bin/run_horton_wpart.py"]
+[project.scripts]
+qcp_run_horton = "qcp_run_horton.cli:main"
 
 [tool.setuptools.package-data]
 "qcp_run_horton.basis" = ["data/set2-11-ravqz/*.yml", "data/*.txt"]

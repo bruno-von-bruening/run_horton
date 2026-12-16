@@ -38,10 +38,9 @@ def test_job_memory_scope(tmp_path, monkeypatch):
 
 def test_generated_thread_setting(tmp_path, monkeypatch):
     # Exercise argument parsing and template serialization together.
-    script = Path(__file__).resolve().parents[1] / "bin/run_horton_wpart.py"
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", [str(script), "--example"])
-    runpy.run_path(str(script), run_name="__main__")
+    monkeypatch.setattr(sys, "argv", ["qcp_run_horton", "--example"])
+    runpy.run_module("qcp_run_horton", run_name="__main__")
     config = yaml.safe_load(next(tmp_path.glob("*.yml")).read_text())
     assert config["hardware_setup"] == {"num_threads": None, "memory_limit": None}
 
@@ -108,10 +107,9 @@ def test_existing_controller_rejects_options(tmp_path, monkeypatch, capsys, flag
     monkeypatch.chdir(tmp_path)
     path = Path("input.yml")
     path.write_bytes(b"# controller input\n")
-    script = Path(__file__).resolve().parents[1] / "bin/run_horton_wpart.py"
-    monkeypatch.setattr(sys, "argv", [str(script), str(path), flag, value, "--exc"])
+    monkeypatch.setattr(sys, "argv", ["qcp_run_horton", str(path), flag, value, "--exc"])
     with pytest.raises(SystemExit) as error:
-        runpy.run_path(str(script), run_name="__main__")
+        runpy.run_module("qcp_run_horton", run_name="__main__")
     assert error.value.code == 2
     assert field in capsys.readouterr().err
     assert path.read_bytes() == b"# controller input\n"

@@ -19,7 +19,7 @@ if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
     run_hook(
         recipe=find_conda_recipe(root).relative_to(root),
-        exporter=(sys.executable, "-B", "bin/run_horton_wpart.py", "export"),
+        exporter=(sys.executable, "-B", "-m", "qcp_run_horton", "export"),
         packages=("qcp_global_utils", "qcp_objects"),
         project_distribution="qcp_run_horton",
         git_distributions={"density_operations": "qcp_density_operations"},

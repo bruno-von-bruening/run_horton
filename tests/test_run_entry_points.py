@@ -20,11 +20,10 @@ def test_export_subcommand_uses_shared_parser(tmp_path, monkeypatch):
     # Exercise the shared parser while recording the requested exporter action.
     calls = []
     monkeypatch.setattr(package_docu, "main", lambda *args, **kwargs: calls.append((args, kwargs)))
-    script = Path(__file__).resolve().parents[1] / "bin/run_horton_wpart.py"
     recipe = tmp_path / "run_horton_env.yml"
-    arguments = [str(script), "export", "--in-place", "-f", str(recipe)]
+    arguments = ["qcp_run_horton", "export", "--in-place", "-f", str(recipe)]
     monkeypatch.setattr(sys, "argv", arguments)
-    runpy.run_path(str(script), run_name="__main__")
+    runpy.run_module("qcp_run_horton", run_name="__main__")
 
     # Forward exporter options and restore the caller's argument list.
     [(packages, options)] = calls
@@ -46,9 +45,9 @@ def test_export_keeps_long_git_pins_valid(tmp_path, monkeypatch, in_place):
         package: "0.1.0+g123456789" for package in packages
     })
     monkeypatch.chdir(tmp_path)
-    command = [str(root / "bin/run_horton_wpart.py"), "export", "-f", str(recipe)]
+    command = ["qcp_run_horton", "export", "-f", str(recipe)]
     monkeypatch.setattr(sys, "argv", [*command, "--in-place"] if in_place else command)
-    runpy.run_path(command[0], run_name="__main__")
+    runpy.run_module("qcp_run_horton", run_name="__main__")
 
     # Both modes must keep the untouched density-provider pin and update the others.
     output = recipe if in_place else tmp_path / f"test_{recipe.name}"
@@ -76,7 +75,7 @@ def test_entry_points_run_the_same_job(tmp_path, monkeypatch, keep):
         monkeypatch.chdir(work)
         script = inputs / "h2_script.py"
         if caller == "cli":
-            subprocess.run([sys.executable, root / "bin/run_horton_wpart.py", file, "--exc"], check=True)
+            subprocess.run([sys.executable, "-m", "qcp_run_horton", file, "--exc"], check=True)
         else:
             argument = str(file) if caller == "python" else horton_wpart_controller(file)
             assert run_horton(argument) == script

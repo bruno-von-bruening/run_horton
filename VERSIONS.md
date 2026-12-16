@@ -4,7 +4,7 @@
 Starting with `v0.1.0`, tag a release commit with `vX.Y.Z` and build from
 a clean checkout. The wheel and source distribution use the tagged version.
 Builds from later commits include the commit distance and Git revision.
-Check an installed build with `run_horton_wpart.py --version-info` or
+Check an installed build with `qcp_run_horton --version` or
 `qcp_run_horton.__version__` in Python.
 
 # v0.1.02 updated installation

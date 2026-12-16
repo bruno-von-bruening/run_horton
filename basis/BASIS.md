@@ -29,5 +29,5 @@ To regenerate a separate copy manually, run the following from an empty director
 with the project installed. It writes `set2-11-ravqz/` in the working directory.
 
 ```sh
-python -m bin_qcp_run_horton.generate_basis CAMCASP
+python -m qcp_run_horton.basis.generate_basis CAMCASP
 ```

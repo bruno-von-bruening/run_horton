@@ -7,7 +7,7 @@ environment-export commands. The QCP pins require GitHub SSH access.
 ```sh
 conda env create -f install/run_horton_env.yml
 conda activate run_horton
-run_horton_wpart.py --version
+qcp_run_horton --version
 python -m pytest
 ```
 
@@ -37,7 +37,7 @@ With the tested `run_horton` environment active, use this checkout’s exporter
 to record the installed QCP revisions in the recipe.
 
 ```sh
-run_horton_wpart.py export --in-place -f install/run_horton_env.yml
+qcp_run_horton export --in-place -f install/run_horton_env.yml
 git diff -- install/run_horton_env.yml
 ```
 

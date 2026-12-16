@@ -79,15 +79,14 @@ def test_bundled_basis_matches_camcasp(tmp_path, monkeypatch):
 def test_lisa_basis_calculation(basis, shell_count, tmp_path, monkeypatch):
     # Run the CLI on the bundled hydrogen molecule in an empty directory.
     root = Path(__file__).resolve().parents[1]
-    script = root / "bin/run_horton_wpart.py"
     wavefunction = root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("RUN_HORTON_HOME", raising=False)
-    monkeypatch.setattr(sys, "argv", [str(script), "--example", "--method", "LISA", "--basis", basis,
+    monkeypatch.setattr(sys, "argv", ["qcp_run_horton", "--example", "--method", "LISA", "--basis", basis,
                                       "--wfn", str(wavefunction)])
-    runpy.run_path(str(script), run_name="__main__")
-    monkeypatch.setattr(sys, "argv", [str(script), "horton_wpart_controller.yml", "--exc"])
-    runpy.run_path(str(script), run_name="__main__")
+    runpy.run_module("qcp_run_horton", run_name="__main__")
+    monkeypatch.setattr(sys, "argv", ["qcp_run_horton", "horton_wpart_controller.yml", "--exc"])
+    runpy.run_module("qcp_run_horton", run_name="__main__")
 
     # Verify the default solver and the requested radial expansion for both atoms.
     manifest = yaml.safe_load((tmp_path / "store_results.yml").read_text())

@@ -1,12 +1,10 @@
-#!/usr/bin/env python
+"""Command-line interface for HORTON-Part jobs."""
+
 import argparse
-from pathlib import Path
 import sys
 
 from qcp_run_horton import __version__
 from qcp_run_horton.methods import PARTITION_METHODS
-
-exc_flag='exc'
 
 
 def export_environment(arguments):
@@ -14,23 +12,25 @@ def export_environment(arguments):
 
     # Forward the exporter arguments to the shared parser.
     packages = ("qcp_global_utils", "qcp_objects")
-    command = f"{Path(sys.argv[0]).name} export"
+    command = "qcp_run_horton export"
     return package_docu.main_parser("qcp_run_horton", packages, argv=arguments, command=command)
 
 
-def parser():
+def main(argv=None):
     # Dispatch the export command without changing controller-file arguments.
-    if sys.argv[1:2] == ["export"]:
-        return export_environment(sys.argv[2:])
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments[:1] == ["export"]:
+        return export_environment(arguments[1:])
 
     # Describe the two ways to start a job.
     par = argparse.ArgumentParser(
+        prog="qcp_run_horton",
         description="Generate and run HORTON-Part partitioning jobs from controller YAML.",
-        epilog="Use 'run_horton_wpart.py export --help' to see environment export options.",
+        epilog="Use 'qcp_run_horton export --help' to see environment export options.",
     )
 
     # Add the arguments
-    addar=par.add_argument
+    addar = par.add_argument
     addar("--version", action="version", version=__version__)
     addar('inp', nargs='?', help='Controller YAML file')
     addar('--postprocess', action='store_true', help='Write ORIENT moments and QCP stockholder weights from existing job results')
@@ -40,13 +40,13 @@ def parser():
     addar('--basis', help='LISA or GISA radial basis, e.g. gbasis0 (HORTON-Part default) or set2-11-ravqz', default=None)
     addar('--wfn', type=str, help=f"Wave Function file")
     addar('--lmax', type=int, choices=(4, 5), help="Maximum atomic multipole rank (5 includes 32-poles)")
-    addar(f"--{exc_flag}", action='store_true', help=f"Execute the calculation")
-    
+    addar("--exc", action='store_true', help=f"Execute the calculation")
+
     # Show usage before importing calculation dependencies.
-    if len(sys.argv) == 1:
+    if not arguments:
         par.print_help()
         return
-    args = par.parse_args()
+    args = par.parse_args(arguments)
     if args.example and (args.inp or args.script_name or args.exc):
         par.error("--example cannot be combined with an input file, --script-name, or --exc")
 
@@ -72,13 +72,9 @@ def parser():
         return
 
     # Generate the editable example or dispatch the requested calculation.
-    from qcp_run_horton.execution.main import main
+    from qcp_run_horton.execution.main import main as run_job
 
     if args.example:
-        main(execute=False, **supplied)
+        run_job(execute=False, **supplied)
     else:
-        main(args.inp, execute=args.exc, script_tobegenerated=args.script_name)
-
-
-if __name__ == "__main__":
-    parser()
+        run_job(args.inp, execute=args.exc, script_tobegenerated=args.script_name)

@@ -20,7 +20,7 @@ def test_portable_partition(tmp_path, method):
         config["basis"] = "set2-11-ravqz" if method == "GISA" else "gbasis0"
     (tmp_path / "input.yml").write_text(yaml.safe_dump(config))
     env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(root / "src"), os.environ.get("PYTHONPATH", ""))))
-    subprocess.run([sys.executable, str(root / "bin/run_horton_wpart.py"), "input.yml", "--script-name", "partition.py"],
+    subprocess.run([sys.executable, "-m", "qcp_run_horton", "input.yml", "--script-name", "partition.py"],
                    cwd=tmp_path, env=env, check=True)
 
     # Replay the generated job with both QCP packages explicitly unavailable.
@@ -101,8 +101,7 @@ def test_provided_density_is_reused(tmp_path, monkeypatch):
     # A wrapper run with the default cleanup policy preserves the supplied archive.
     config = {"method": "GISA", "density": density}
     (tmp_path / "reuse.yml").write_text(yaml.safe_dump(config))
-    cli = Path(__file__).resolve().parents[1] / "bin/run_horton_wpart.py"
-    subprocess.run([sys.executable, cli, "reuse.yml", "--exc"], cwd=tmp_path, check=True)
+    subprocess.run([sys.executable, "-m", "qcp_run_horton", "reuse.yml", "--exc"], cwd=tmp_path, check=True)
     assert archive.read_bytes() == before
     manifest = yaml.safe_load((tmp_path / "store_results.yml").read_text())
     assert Path(manifest["files"]["density"]) == archive
@@ -133,7 +132,7 @@ def test_wrapper_exports_from_saved_results(tmp_path, keep):
                   hardware_setup={"num_threads": 1})
     config["density"]["keep_density"] = keep
     (tmp_path / "job.yml").write_text(yaml.safe_dump(config))
-    cli = [sys.executable, str(root / "bin/run_horton_wpart.py"), "job.yml"]
+    cli = [sys.executable, "-m", "qcp_run_horton", "job.yml"]
     env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(root / "src"), os.environ.get("PYTHONPATH", ""))))
     subprocess.run([*cli, "--exc"], cwd=tmp_path, env=env, check=True)
     files = yaml.safe_load((tmp_path / "store_results.yml").read_text())["files"]

@@ -9,7 +9,6 @@ import yaml
 def test_gisa_cli(tmp_path, monkeypatch):
     # Run the native GISA fit on the hydrogen fixture with its default solver.
     root = Path(__file__).resolve().parents[1]
-    script = root / "bin/run_horton_wpart.py"
     wavefunction = root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     dipoles = {}
     for basis, shells in [("gbasis0", 4), ("set2-11-ravqz", 9)]:
@@ -18,11 +17,11 @@ def test_gisa_cli(tmp_path, monkeypatch):
         directory.mkdir()
         monkeypatch.chdir(directory)
         monkeypatch.delenv("RUN_HORTON_HOME", raising=False)
-        args = [str(script), "--example", "--method", "GISA", "--basis", basis, "--wfn", str(wavefunction)]
+        args = ["qcp_run_horton", "--example", "--method", "GISA", "--basis", basis, "--wfn", str(wavefunction)]
         monkeypatch.setattr(sys, "argv", args)
-        runpy.run_path(str(script), run_name="__main__")
-        monkeypatch.setattr(sys, "argv", [str(script), "horton_wpart_controller.yml", "--exc"])
-        runpy.run_path(str(script), run_name="__main__")
+        runpy.run_module("qcp_run_horton", run_name="__main__")
+        monkeypatch.setattr(sys, "argv", ["qcp_run_horton", "horton_wpart_controller.yml", "--exc"])
+        runpy.run_module("qcp_run_horton", run_name="__main__")
 
         # Verify the basis size, default solver and one electron on each H atom.
         config = yaml.safe_load(Path("horton_wpart_controller.yml").read_text())

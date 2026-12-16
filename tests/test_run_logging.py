@@ -19,7 +19,7 @@ def run_cli(directory, config, filename="input.yml", extra_args=(), **streams):
     # Exercise the checkout with the installed numerical dependencies.
     (directory / filename).write_text(yaml.safe_dump(config))
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")]))
-    return subprocess.run([sys.executable, str(ROOT / "bin/run_horton_wpart.py"), filename, "--exc", *extra_args],
+    return subprocess.run([sys.executable, "-m", "qcp_run_horton", filename, "--exc", *extra_args],
                           cwd=directory, env=env, text=True, **streams)
 
 
@@ -103,7 +103,7 @@ def test_live_partition_logs(tmp_path, redirected):
     assert "Output files are listed in store_results.yml" in progress
     manifest = yaml.safe_load((tmp_path / "store_results.yml").read_text())
     assert manifest["settings"]["kernel_settings"]["density_block_size"] == block_size
-    version = subprocess.check_output([sys.executable, str(ROOT / "bin/run_horton_wpart.py"), "--version"],
+    version = subprocess.check_output([sys.executable, "-m", "qcp_run_horton", "--version"],
                                       cwd=ROOT, env=dict(os.environ, PYTHONPATH=str(ROOT / "src")), text=True)
     assert manifest["qcp_run_horton_version"] == version.strip()
     assert manifest["files"]["moments"] == "moment.mom"

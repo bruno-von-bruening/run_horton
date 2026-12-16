@@ -14,13 +14,12 @@ from qcp_run_horton.parse.controller import horton_wpart_controller
 def test_isa_hydrogen_cli(tmp_path, monkeypatch):
     # Use the same hydrogen wavefunction as the LISA and GISA CLI examples.
     root = Path(__file__).resolve().parents[1]
-    script = root / "bin/run_horton_wpart.py"
     wfn = root / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", [str(script), "--example", "--method", "ISA", "--wfn", str(wfn), "--lmax", "5"])
-    runpy.run_path(str(script), run_name="__main__")
-    monkeypatch.setattr(sys, "argv", [str(script), "horton_wpart_controller.yml", "--exc"])
-    runpy.run_path(str(script), run_name="__main__")
+    monkeypatch.setattr(sys, "argv", ["qcp_run_horton", "--example", "--method", "ISA", "--wfn", str(wfn), "--lmax", "5"])
+    runpy.run_module("qcp_run_horton", run_name="__main__")
+    monkeypatch.setattr(sys, "argv", ["qcp_run_horton", "horton_wpart_controller.yml", "--exc"])
+    runpy.run_module("qcp_run_horton", run_name="__main__")
     controller = horton_wpart_controller("horton_wpart_controller.yml")
     assert controller.method == "ISA" and controller.solver is None
 

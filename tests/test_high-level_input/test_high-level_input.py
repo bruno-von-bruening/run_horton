@@ -37,6 +37,6 @@ def test_simple_run():
     wfn_file=os.path.join(tests_dir,'example_files/produce_example_files/SP_PBE0_aug-cc-pvtz_h2o_nist.fchk')
     assert os.path.isdir(loc), f"Not a directory: {loc}"
     assert os.path.isfile(wfn_file), f"Missing wavefunction: {wfn_file}"
-    check(run, f"conda run -n {envo} run_horton_wpart.py --example --wfn {wfn_file}", cwd=loc)
-    cmd="run_horton_wpart.py horton_wpart_controller.yml --exc"
+    check(run, f"conda run -n {envo} qcp_run_horton --example --wfn {wfn_file}", cwd=loc)
+    cmd="qcp_run_horton horton_wpart_controller.yml --exc"
     check(run, f"conda run -n {envo} {cmd}", cwd=loc)

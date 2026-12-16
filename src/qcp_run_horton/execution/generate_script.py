@@ -197,7 +197,7 @@ def partition_setup(method, settings):
         helpers[helpers.index(mixin)] = mixin.replace(
             "class StockholderTailCheck:", f"class {selected}(horton_part.{base}):")
 
-    # Keep wrapper logging when this job is run through run_horton_wpart.
+    # Keep wrapper logging when this job is run through qcp_run_horton.
     options.append("logger=logger if logger.handlers else None")
     lines.extend([f"partition = {selected}(", *[f"    {option}," for option in options], ")"])
     if method == "GISA":

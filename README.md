@@ -17,7 +17,8 @@ See the [installation guide](install/INSTALL.md) to update an existing environme
 
 # Standalone partition jobs
 
-Run `run_horton_wpart.py input.yml` to write `input_script.py` beside the
+Run `qcp_run_horton input.yml` (or `python -m qcp_run_horton input.yml`) to
+write `input_script.py` beside the
 controller and its evaluated grid and density under `tmp.files/`.
 Use `--script-name partition.py` to choose another filename. Run
 `python input_script.py` to reproduce the default job. The generated script records the
@@ -36,7 +37,7 @@ evaluator. The job stops before fitting if it cannot load or use that
 evaluator. With `false` (the default), the job can use the Python evaluator.
 
 From Python, `from qcp_run_horton import run_horton` followed by
-`run_horton("input.yml")` runs the same job as `run_horton_wpart.py input.yml --exc`.
+`run_horton("input.yml")` runs the same job as `qcp_run_horton input.yml --exc`.
 Both write their results in the current working directory. Relative input paths
 and the default script location are resolved against the controller's directory.
 The Python call returns the generated script path.
@@ -55,7 +56,7 @@ Generating a script without executing it leaves the prepared inputs in place.
 Running the wrapper with `--exc` automatically writes the ORIENT site moments
 to `moment.mom` and the QCP stockholder solution to `results_supp/solution.yml`. Set
 `output.moments_file` and `output.solution_file` to change their names.
-After a standalone run, `run_horton_wpart.py input.yml --postprocess` exports
+After a standalone run, `qcp_run_horton input.yml --postprocess` exports
 both files from the saved results without repeating the partition.
 
 To reuse an existing checkpoint, set `density.wave_function` to the FCHK and
@@ -67,8 +68,8 @@ The wrapper verifies the source and grid before writing the job.
 Generate an editable controller, then run it from its YAML file.
 
 ```sh
-run_horton_wpart.py --example --wfn molecule.fchk
-run_horton_wpart.py horton_wpart_controller.yml --exc
+qcp_run_horton --example --wfn molecule.fchk
+qcp_run_horton horton_wpart_controller.yml --exc
 ```
 
 Use `--method`, `--basis`, `--wfn`, and `--lmax` with
@@ -181,8 +182,8 @@ From the repository root, run plain ISA on the same H₂ wavefunction used in th
 LISA, GISA, and MBIS tests.
 
 ```sh
-run_horton_wpart.py --example --method ISA --wfn tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk --lmax 5
-run_horton_wpart.py horton_wpart_controller.yml --exc
+qcp_run_horton --example --method ISA --wfn tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk --lmax 5
+qcp_run_horton horton_wpart_controller.yml --exc
 ```
 
 In a controller YAML, use `method: ISA` and leave `basis` and `solver` unset.
@@ -346,17 +347,17 @@ basis or `--basis set2-11-ravqz` for the bundled `set2-11-ravqz` basis.
 Use `--basis gbasis0` for HORTON-Part’s built-in GISA Gaussian basis. Omitting
 `--basis` also selects the HORTON-Part default.
 The package includes the CamCASP-derived radial basis `set2-11-ravqz`.
-Select it with `run_horton_wpart.py --example --method LISA --basis set2-11-ravqz --wfn <file.fchk>`.
+Select it with `qcp_run_horton --example --method LISA --basis set2-11-ravqz --wfn <file.fchk>`.
 See the [basis notes](basis/BASIS.md) for element coverage, local overrides, and the CamCASP comparison test.
 
 ## Generate a standalone HORTON-Part job
 
-Running `run_horton_wpart.py` with no arguments prints help. Use
-`run_horton_wpart.py --example` to write `horton_wpart_controller.yml` in the current directory.
+Running `qcp_run_horton` with no arguments prints help. Use
+`qcp_run_horton --example` to write `horton_wpart_controller.yml` in the current directory.
 Set its wavefunction path and calculation settings, then run:
 
 ```sh
-run_horton_wpart.py input.yml
+qcp_run_horton input.yml
 python input_script.py
 ```
 
@@ -429,7 +430,7 @@ For example, the spherical dipoles are `Q_10c, Q_11c, Q_11s`, and the Cartesian
 quadrupoles are `xx, xy, xz, yy, yz, zz`. Each label indexes the corresponding
 value in every site's array. The wrapper writes the configured
 ORIENT `.mom` file after `--exc`. If you ran the generated Python file separately,
-run `run_horton_wpart.py input.yml --postprocess` in the results directory.
+run `qcp_run_horton input.yml --postprocess` in the results directory.
 
 For LISA, GISA, and MBIS, the standalone job writes `results_supp/<method>_weights.yml` with atomic numbers,
 coordinates in bohr, and HORTON-Part-style `bs_info_0`, `bs_info_1`, … tables.
@@ -452,4 +453,4 @@ the files produced. Postprocessing adds the ORIENT and stockholder file paths.
 The top-level `hash_of_config_file` is a SHA-256 digest of the validated input
 options, including defaults and output settings. Comments,
 formatting, and YAML key order do not affect it. `qcp_run_horton_version` records
-the generator's `run_horton_wpart.py --version` value.
+the generator's `qcp_run_horton --version` value.
