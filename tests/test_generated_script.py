@@ -95,6 +95,9 @@ def test_lisa_solver_generated_job(tmp_path, monkeypatch, solver):
     # Record the solver choice in the manifest and check the fitted populations.
     manifest = yaml.safe_load(Path("store_results.yml").read_text())
     assert manifest["settings"]["solver"] == solver
+    if solver == "global-cvxopt_custom":
+        assert manifest["settings"]["kernel_settings"]["solver_block_size"] == 8192
+        assert "partition.fit_coefficients()" in source
     weights = yaml.safe_load(Path(manifest["files"]["weights"]).read_text())
     assert weights["method"] == ("glisa" if solver.startswith("global-") else "lisa")
     solution = yaml.safe_load(Path(manifest["files"]["solution"]).read_text())
@@ -104,7 +107,7 @@ def test_lisa_solver_generated_job(tmp_path, monkeypatch, solver):
         assert all(np.all(np.asarray(site["final_coefficients"]) > 0) for site in solution["basis_expansions"])
 
 
-@pytest.mark.parametrize("backend", ["native", "fallback", "required_missing"])
+@pytest.mark.parametrize("backend", ["native", "fallback", "required_missing", "dense"])
 def test_generated_blocked_lisa_backend(tmp_path, monkeypatch, backend):
     from qcp_run_horton.execution import fortran_grid
 
@@ -119,7 +122,9 @@ def test_generated_blocked_lisa_backend(tmp_path, monkeypatch, backend):
     wfn = Path(__file__).resolve().parent / "example_files/pbe0_aug-cc-pVDZ_h2.fchk"
     settings = dict(method="LISA", basis="gbasis0", solver="global-cvxopt_custom", density={"wave_function": {"wfn_file": str(wfn)}},
                     hardware_setup={"num_threads": 1},
-                    kernel_settings={"solver_block_size": 8192, "require_native": backend != "fallback"})
+                    kernel_settings={"require_native": backend in ("native", "required_missing")})
+    if backend == "dense":
+        settings["kernel_settings"]["solver_block_size"] = None
     monkeypatch.chdir(tmp_path)
     Path("input.yml").write_text(yaml.safe_dump(settings))
 
@@ -129,7 +134,11 @@ def test_generated_blocked_lisa_backend(tmp_path, monkeypatch, backend):
         assert not Path("solution.yml").exists()
         return
 
-    main("input.yml", execute=True)
+    script = main("input.yml", execute=True)
+    if backend == "dense":
+        assert "partition.do_partitioning()" in script.read_text()
+        assert yaml.safe_load(Path("store_results.yml").read_text())["settings"]["kernel_settings"]["solver_block_size"] is None
+        return
     log = Path("shell_output.out").read_text() + Path("shell_output.err").read_text()
     expected = "Fortran global LISA grid evaluator" if backend == "native" else "Python global LISA block evaluator"
     assert expected in log

@@ -40,7 +40,7 @@ from .stockholder import (
     BlockedGlobalLinearISAWPart, CheckedGaussianISAWPart, CheckedGlobalLinearISAWPart,
     CheckedMBISWPart, PositiveNewtonGlobalLinearISAWPart,
 )
-from ..methods import CUSTOM_GLOBAL_SOLVERS, HORTON_GLOBAL_SOLVERS, partition_method, uses_blocked_solver
+from ..methods import CUSTOM_GLOBAL_SOLVERS, DEFAULT_SOLVER_BLOCK_SIZE, HORTON_GLOBAL_SOLVERS, partition_method, uses_blocked_solver
 
 
 logger = logging.getLogger("qcp_run_horton")
@@ -189,8 +189,12 @@ def lisa_solver(solver):
     return cvxopt_rescaled if solver == "cvxopt-rescaled" else solver
 
 
-def make_lisa_partition(solver, solver_block_size=None, solver_workers=1, overlap_screening_cutoff=1e-20,
+def make_lisa_partition(solver, solver_block_size=..., solver_workers=1, overlap_screening_cutoff=1e-20,
                         solver_tile_size=512, sc_warmup=None, kld_history_file=None, *, require_native=False, **options):
+    # Apply the same omission defaults to direct callers as to YAML jobs.
+    if solver_block_size is ...:
+        solver_block_size = DEFAULT_SOLVER_BLOCK_SIZE if solver == "global-cvxopt_custom" else None
+
     # Validate the requirement for callers that bypass the controller.
     if require_native and not uses_blocked_solver(solver, solver_block_size):
         raise ValueError("require_native requires a blocked custom global LISA solver")
@@ -205,10 +209,10 @@ def make_lisa_partition(solver, solver_block_size=None, solver_workers=1, overla
     if solver in ("global-cvxopt_custom", "global-sc-cvxopt_custom"):
         options["kld_history_file"] = kld_history_file
     if solver == "global-sc-cvxopt_custom":
-        solver_block_size = 8192 if solver_block_size is None else solver_block_size
+        solver_block_size = DEFAULT_SOLVER_BLOCK_SIZE if solver_block_size is None else solver_block_size
         options["solver_options"] = {**(options.get("solver_options") or {}), **(sc_warmup or {})}
     if solver == "global-m-newton-positive_custom":
-        block_size = 8192 if solver_block_size is None else solver_block_size
+        block_size = DEFAULT_SOLVER_BLOCK_SIZE if solver_block_size is None else solver_block_size
         return PositiveNewtonGlobalLinearISAWPart(solver=CUSTOM_GLOBAL_SOLVERS[solver], solver_block_size=block_size,
                                                   solver_workers=solver_workers, solver_tile_size=solver_tile_size,
                                                   require_native=require_native, **options)

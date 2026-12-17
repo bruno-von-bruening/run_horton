@@ -9,7 +9,7 @@ from threadpoolctl import threadpool_info
 
 from qcp_run_horton.execution import run_horton
 from qcp_run_horton.execution.main import main
-from qcp_run_horton.parse.controller import horton_wpart_controller
+from qcp_run_horton.parse.controller import KernelSettings, horton_wpart_controller
 
 
 def test_job_memory_scope(tmp_path, monkeypatch):
@@ -116,6 +116,21 @@ def test_existing_controller_rejects_options(tmp_path, monkeypatch, capsys, flag
     assert list(tmp_path.iterdir()) == [path.resolve()]
 
 
+def test_global_cvxopt_block_default_in_edited_example(tmp_path):
+    # The schema and a newly constructed settings model advertise the same default.
+    assert KernelSettings.model_json_schema()["properties"]["solver_block_size"]["default"] == 8192
+    assert KernelSettings().solver_block_size == 8192
+
+    # Changing the solver in an ordinary LISA example picks up its block default.
+    path = tmp_path / "settings.yml"
+    horton_wpart_controller.write_example(path, method="LISA", density={"wave_function": "sample.fchk"})
+    values = yaml.safe_load(path.read_text())
+    assert "solver_block_size" not in values["kernel_settings"]
+    values["solver"] = "global-cvxopt_custom"
+    path.write_text(yaml.safe_dump(values))
+    assert horton_wpart_controller(path).kernel_settings.solver_block_size == 8192
+
+
 def test_nested_execution_settings(tmp_path):
     # Resource limits and computational kernel sizes have separate YAML sections.
     base = dict(method="MBIS", density={"wave_function": {"wfn_file": "sample.fchk"}})
@@ -125,7 +140,7 @@ def test_nested_execution_settings(tmp_path):
     nested.write(path)
     config = yaml.safe_load(path.read_text())
     assert config["hardware_setup"] == {"memory_limit": "512M", "num_threads": 2}
-    assert config["kernel_settings"] == {"density_block_size": None, "solver_block_size": None,
+    assert config["kernel_settings"] == {"density_block_size": None,
                                          "solver_tile_size": 64, "require_native": False}
     assert not {"num_threads", "memory_limit", "solver_tile_size"}.intersection(config)
 

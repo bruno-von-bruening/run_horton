@@ -12,6 +12,7 @@ CUSTOM_GLOBAL_SOLVERS = {
     "global-m-newton-positive_custom": "m-newton-positive",
 }
 GLOBAL_LISA_SOLVERS = {**HORTON_GLOBAL_SOLVERS, **CUSTOM_GLOBAL_SOLVERS}
+DEFAULT_SOLVER_BLOCK_SIZE = 8192
 
 
 def uses_blocked_solver(solver, block_size):

@@ -18,7 +18,10 @@ from qcp_global_utils.shell_processes.memory_scope import validate_memory_limit
 
 from qcp_run_horton import __version__
 
-from qcp_run_horton.methods import CUSTOM_GLOBAL_SOLVERS, DEFAULT_LISA_SOLVER, GLOBAL_LISA_SOLVERS, partition_method
+from qcp_run_horton.methods import (
+    CUSTOM_GLOBAL_SOLVERS, DEFAULT_LISA_SOLVER, DEFAULT_SOLVER_BLOCK_SIZE, GLOBAL_LISA_SOLVERS,
+    partition_method, uses_blocked_solver,
+)
 
 from qcp_run_horton.util import generated_file_header
 
@@ -51,7 +54,8 @@ class KernelSettings(myBaseModel):
         default=None, description="Grid points per electron-density block. Omit or set to null for automatic sizing."
     )
     solver_block_size: Annotated[int, Field(strict=True, gt=0)] | None = Field(
-        default=None, description="Grid points per basis block for global LISA solvers."
+        default=DEFAULT_SOLVER_BLOCK_SIZE,
+        description="Grid points per global LISA basis block. For global-cvxopt_custom, set null for dense fitting.",
     )
     solver_tile_size: Annotated[int, Field(strict=True, gt=0)] = Field(
         default=512, description="Maximum grid points per OpenMP LISA integration tile within a solver block.")
@@ -149,13 +153,15 @@ class horton_wpart_controller(controller_model):
         if self.solver == "global-sc-cvxopt_custom" and self.sc_warmup is None:
             self.sc_warmup = SCWarmupSettings()
 
+        # Other solvers keep their own defaults when the input omits the block size.
+        if self.solver != "global-cvxopt_custom" and "solver_block_size" not in self.kernel_settings.model_fields_set:
+            self.kernel_settings = self.kernel_settings.model_copy(update={"solver_block_size": None})
+
         # Only these global solvers support streaming the basis and its derivatives.
         if self.kernel_settings.solver_block_size is not None and (self.method != "LISA" or self.solver not in CUSTOM_GLOBAL_SOLVERS):
             raise ValueError("solver_block_size requires a global LISA solver")
         if self.kernel_settings.require_native and (
-            self.method != "LISA" or self.solver not in CUSTOM_GLOBAL_SOLVERS
-            or (self.kernel_settings.solver_block_size is None
-                and self.solver not in ("global-sc-cvxopt_custom", "global-m-newton-positive_custom"))
+            self.method != "LISA" or not uses_blocked_solver(self.solver, self.kernel_settings.solver_block_size)
         ):
             raise ValueError("require_native requires a blocked custom global LISA solver")
 
@@ -236,6 +242,10 @@ class horton_wpart_controller(controller_model):
             del values["grid"]["becke_radii"]
         if "mom_file_decimals" not in self.output.model_fields_set:
             del values["output"]["mom_file_decimals"]
+
+        # Leave the block size open when editing a template for a different solver.
+        if self.solver not in CUSTOM_GLOBAL_SOLVERS:
+            del values["kernel_settings"]["solver_block_size"]
 
         update(document, values, self)
 

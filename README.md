@@ -242,7 +242,9 @@ at the supplied atomic coordinates and skips pairs with overlap strictly below
 the cutoff. The diagonal, non-Gaussian pairs, objective and gradient are retained.
 Set the cutoff to `0` for a full Hessian.
 
-For large molecular grids, set `kernel_settings.solver_block_size` to 8192 with a global LISA solver.
+The `global-cvxopt_custom` solver defaults to blocks of 8192 grid points.
+Set `kernel_settings.solver_block_size` to a positive integer to change the block size,
+or set it explicitly to `null` for a dense fit.
 The runner computes basis values for one grid block per
 worker, accumulates the objective and its derivatives, then discards those
 values. It assembles one triangle of the Hessian and preserves signed
@@ -254,8 +256,7 @@ of resolved points per inner tile (default 512). Each worker retains one tile
 of basis values and reduces its derivatives in original grid-block order.
 Source-only installations and other basis helpers use Python block workers
 with one BLAS thread each. The sampled molecular density,
-stockholder weights, and multipoles use the usual HORTON grid. Omit
-`solver_block_size` to use dense fitting.
+stockholder weights, and multipoles use the usual HORTON grid.
 
 Use `solver: global-sc_custom` for HORTON-Part’s global self-consistent updates. With
 grid blocks enabled, each update integrates the shell populations over the
