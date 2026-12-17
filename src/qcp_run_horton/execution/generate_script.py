@@ -75,7 +75,7 @@ def prepare_script(controller, filename, *, config_metadata=None, input_director
         checkpoint = (directory / options["density_file"]).resolve(strict=True)
         explicit = "grid" in controller.model_fields_set if grid_explicit is None else grid_explicit
         density_checkpoint.read_density_checkpoint(checkpoint, file_digest(prepared),
-                                                   controller.grid.model_dump() if explicit else None)
+                                                   controller.grid.model_dump() if explicit else None, density_usage=density_usage)
         options["density_file"] = str(checkpoint)
     else:
         options["density_file"] = str(density_checkpoint.prepare_job_density(

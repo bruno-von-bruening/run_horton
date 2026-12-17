@@ -6,7 +6,6 @@ import sys
 from ruamel.yaml import YAML
 from qcp_global_utils.shell_processes.resource_report import ProcessResourceUsage
 
-from qcp_global_utils.shell_processes.process_resources import monitor_process_resources
 from qcp_run_horton.parse.controller import horton_wpart_controller
 
 from .function_for_import_in_script import Timer, report_progress
@@ -14,6 +13,7 @@ from .run_logging import run_logging
 from .generate_script import prepare_script
 from .memory_limit import run_with_memory_limit
 from .postprocess import postprocess
+from .resource_reports import HORTON_REPORT, WHOLE_RUN_REPORT, monitor_run_resources
 
 
 def _prepare_job(controller, script_name, *, density_usage=None, temporary_files=None):
@@ -34,13 +34,13 @@ def _prepare_job(controller, script_name, *, density_usage=None, temporary_files
 
 def run_horton(controller: str | Path | horton_wpart_controller, *, script_name=None) -> Path:
     """Run a YAML file or controller, export its results in the working directory and return its script."""
-    with run_logging(), monitor_process_resources() as whole_run:
+    with run_logging(), monitor_run_resources(WHOLE_RUN_REPORT) as whole_run:
         density_usage = {}
         temporary_files = []
         model, script, checkpoint = _prepare_job(controller, script_name, density_usage=density_usage, temporary_files=temporary_files)
 
         # The generated script applies the configured hardware limits during partitioning.
-        with monitor_process_resources(interval=2.0) as horton_usage:
+        with monitor_run_resources(HORTON_REPORT, interval=2.0) as horton_usage:
             if model.hardware_setup.memory_limit is None:
                 runpy.run_path(str(script))
             else:
@@ -61,6 +61,7 @@ def run_horton(controller: str | Path | horton_wpart_controller, *, script_name=
     storage.indent(mapping=4, sequence=4, offset=2)
     storage.width = 2**31 - 1
     report = storage.load(path)
+    report["files"]["whole_run_resources"] = str(WHOLE_RUN_REPORT)
     report["resource_usage"]["whole_run"] = ProcessResourceUsage.model_validate(whole_run).model_dump(mode="json")
     storage.dump(report, path)
     return script

@@ -16,6 +16,7 @@ from qcp_objects.objects.properties import DistributedMultipoleMoments
 from .lisa_diagnostics import write_kld_derivatives
 from qcp_run_horton.moments import eval_aim_moments
 from .fortran_grid import FortranStockholderPartition
+from .resource_reports import DENSITY_REPORT, HORTON_REPORT
 
 
 def export_orient(data, filename, decimals):
@@ -84,25 +85,19 @@ def postprocess(controller, manifest_file=None, *, generated_density=None, densi
 
     # Separate this run's elapsed time from the original cost of a reused density.
     if horton_usage is not None:
-        reused = not density_usage
-        stats = density_usage or {}
+        stats = dict(density_usage or {})
+        reused = stats.pop("reused", not density_usage)
         checkpoint = files.get("density")
-        if reused and checkpoint:
+        if not density_usage and checkpoint:
             stats = _original_density_usage(Path(checkpoint))
         manifest["timings"]["density_evaluation"] = 0.0 if reused else stats["wall_seconds"]
         manifest["timings"]["horton"] = horton_usage["wall_seconds"]
         manifest["resource_usage"]["density_evaluation"] = dict(reused=reused, **stats)
         manifest["resource_usage"]["horton"] = horton_usage
 
-        # Publish the two phase reports alongside the other supplementary results.
-        reports = Path("results_supp")
-        reports.mkdir(exist_ok=True)
-        density_report = reports / "density_resources.yml"
-        main_report = reports / "main-run_ressources.yml"
-        manifest_yaml.dump(manifest["resource_usage"]["density_evaluation"], density_report)
-        manifest_yaml.dump(horton_usage, main_report)
-        files["density_resources"] = str(density_report)
-        files["main_run_resources"] = str(main_report)
+        # The runner publishes each phase report as soon as its measurement is available.
+        files["density_resources"] = str(DENSITY_REPORT)
+        files["main_run_resources"] = str(HORTON_REPORT)
 
     # Export the common-grid AIM moments from the fitted weights.
     stockholder = FortranStockholderPartition.from_horton_output(files["weights"])

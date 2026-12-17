@@ -14,8 +14,9 @@ from threadpoolctl import threadpool_limits
 from qcp_density_operations.density_checkpoint import grid_arrays, prepare_density_checkpoint
 from qcp_density_operations.density_eval.grid_cache import file_digest
 from qcp_density_operations.grid_settings import MolecularGridSettings, grid_array_hash, grid_config_hash
-from qcp_global_utils.shell_processes.process_resources import monitor_process_resources
 from qcp_global_utils.shell_processes.resource_report import ProcessResourceUsage
+
+from .resource_reports import DENSITY_REPORT, monitor_run_resources, write_resource_report
 
 
 @contextlib.contextmanager
@@ -37,7 +38,7 @@ def checkpoint_lifetime(density, report):
                 report(f"Removed density checkpoint {path}")
 
 
-def read_density_checkpoint(filename, source_hash=None, requested_grid=None):
+def read_density_checkpoint(filename, source_hash=None, requested_grid=None, *, density_usage=None):
     # Verify the source and normalized settings before allocating the molecular grid.
     with np.load(filename, allow_pickle=False) as archive:
         if source_hash is not None and ("fchk_sha256" not in archive or archive["fchk_sha256"].item() != source_hash):
@@ -83,6 +84,14 @@ def read_density_checkpoint(filename, source_hash=None, requested_grid=None):
         rho = archive["density"]
         if rho.shape != (molecular_grid.size,) or not np.isfinite(rho).all():
             raise ValueError(f"Expected one finite density value per grid point in {filename}")
+
+        # Publish the archived cost once the reused checkpoint has been verified.
+        if density_usage is not None:
+            density_usage["reused"] = True
+            if "density_resource_usage_json" in archive:
+                report = ProcessResourceUsage.model_validate_json(archive["density_resource_usage_json"].item())
+                density_usage.update(report.model_dump(mode="json"))
+            write_resource_report(DENSITY_REPORT, density_usage)
     return mol, molecular_grid, rho, settings
 
 
@@ -93,20 +102,21 @@ def prepare_job_density(controller, wavefunction, directory, *, memory_scoped=Fa
     if controller.density.density_file:
         path = pathlib.Path(controller.density.density_file).resolve(strict=True)
         requested = settings if "grid" in controller.model_fields_set else None
-        read_density_checkpoint(path, source_hash, requested)
+        read_density_checkpoint(path, source_hash, requested, density_usage=density_usage)
         return path
 
     # Reuse a verified complete archive for this exact source and grid.
     path = directory / f"density-{source_hash}-{grid_config_hash(settings)}.npz"
     if path.exists():
-        read_density_checkpoint(path, source_hash, settings)
+        read_density_checkpoint(path, source_hash, settings, density_usage=density_usage)
         return path
 
     # Prepare privately so a reused or relocated checkpoint always carries its original cost.
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as staging:
         staged = pathlib.Path(staging) / path.name
-        with monitor_process_resources(interval=2.0) as usage:
+        report_path = DENSITY_REPORT if density_usage is not None else None
+        with monitor_run_resources(report_path, interval=2.0, reused=False) as usage:
             _sample_job_density(controller, wavefunction, staged, memory_scoped)
 
         # Append one scalar NPY member without decompressing or rewriting the density arrays.

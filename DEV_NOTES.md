@@ -55,8 +55,10 @@ joined run. A future density object could store the checkpoint with its
 wavefunction and exact grid identifiers so an independent KLD job could reuse it.
 The object could also record the resource usage of creating the checkpoint.
 
-Horton writes phase measurements to `results_supp/density_resources.yml` and
-`results_supp/main-run_ressources.yml`. The density report marks cached work as
+The parent runner writes `results_supp/density_resources.yml` and
+`results_supp/main-run_ressources.yml` when each phase exits, including when a
+memory-scoped child is killed. On wrapper exit it also writes
+`results_supp/whole_run_resources.yml`. The density report marks cached work as
 reused. New HORTON checkpoints carry the original density measurement in the
 NPZ member `density_resource_usage_json`, a scalar string containing a
 serialized `ProcessResourceUsage`. Moving the NPZ alone preserves that cost.
