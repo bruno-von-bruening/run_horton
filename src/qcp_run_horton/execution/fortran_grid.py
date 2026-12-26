@@ -3,11 +3,14 @@ import ctypes
 from functools import lru_cache
 from pathlib import Path
 import sys
+import warnings
 
 import horton_part
 import numpy as np
 from pydantic import Field
 from qcp_objects.objects.isa import Stockholder_Partitioning
+
+_POPULATION_TOLERANCE = 1e-14
 
 
 @lru_cache(maxsize=1)
@@ -94,9 +97,10 @@ class FortranStockholderPartition(Stockholder_Partitioning):
                                                     site.normalizations, site.coefficients, strict=True):
                 if len(orders) != 1 or len(scales) != 1 or len(norms) != 1:
                     return None
-                if scales[0] <= 0 or orders[0] <= 0 or coeff < 0 or norms[0] < 0:
+                if scales[0] <= 0 or orders[0] <= 0 or coeff < -_POPULATION_TOLERANCE or norms[0] < 0:
                     return None
-                shells.append((orders[0], scales[0], norms[0], coeff))
+                # Round only the kernel input at the nonnegative fit boundary.
+                shells.append((orders[0], scales[0], norms[0], max(coeff, 0.0)))
             counts.append(len(shells))
 
         if not shells or max(len(points), len(shells), self.num_sites) > np.iinfo(np.int32).max:
@@ -133,7 +137,19 @@ class FortranStockholderPartition(Stockholder_Partitioning):
         kernel = _load_partition_kernel(moments=True)
         if kernel is None or not len(points):
             return None
+
+        # Report the integration path once, before processing individual tiles.
         args = self._native_parameters(points)
+        coefficients = [c for site in self.basis_expansions for c in (site.coefficients or [])]
+        negative = [c for c in coefficients if c < 0]
+        if negative:
+            action = ("Using slower NumPy moment integration." if args is None else
+                      "Rounding them to zero for Fortran moment integration.")
+            warnings.warn(
+                f"{len(negative)} of {len(coefficients)} fitted coefficients are negative "
+                f"(most negative {min(negative):.6g}). {action}",
+                RuntimeWarning, stacklevel=2,
+            )
         if args is None:
             return None
 

@@ -70,6 +70,48 @@ def test_fused_aim_moments_against_numpy(convention, monkeypatch):
     np.testing.assert_array_equal(*results)
 
 
+def test_negative_coefficients_warn_once_before_moment_fallback(monkeypatch):
+    # Exercise the native eligibility check even on installations without the library.
+    monkeypatch.setattr("qcp_run_horton.execution.fortran_grid._load_partition_kernel",
+                        lambda **kwargs: object())
+    reference, native = stockholder_models()
+    for model in (reference, native):
+        model.basis_expansions[0].coefficients[0] = -1e-19
+        model.basis_expansions[1].coefficients[0] = -2e-14
+
+    # Span two NumPy blocks with the original signed coefficients.
+    points = np.zeros((8193, 3))
+    values = np.ones(len(points))
+    expected = eval_aim_moments(points, values, values, reference, [6., 1.], max_rank=0)
+    with pytest.warns(RuntimeWarning, match="2 of 4.*most negative -2e-14.*NumPy") as caught:
+        actual = eval_aim_moments(points, values, values, native, [6., 1.], max_rank=0)
+    assert len(caught) == 1
+    assert native.model_dump() == reference.model_dump()
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_round_negative_populations_only_for_native_integration():
+    # Include the exact cutoff and preserve a small positive coefficient.
+    if _load_partition_kernel(moments=True) is None:
+        pytest.skip("Native AIM moment kernel is unavailable")
+    reference, native = stockholder_models()
+    native.basis_expansions[0].coefficients[0] = -1e-14
+    reference.basis_expansions[0].coefficients[0] = 0.
+    for model in (native, reference):
+        model.basis_expansions[1].coefficients[0] = 1e-16
+
+    # Compare against explicitly zeroed inputs without changing the saved fit.
+    points = np.zeros((2, 3))
+    values = np.ones(2)
+    np.testing.assert_array_equal(native._native_parameters(points)[-2], [0., 1.2, 1e-16, 0.65])
+    expected = eval_aim_moments(points, values, values, reference, [6., 1.])
+    with pytest.warns(RuntimeWarning, match="1 of 4.*most negative -1e-14.*Rounding.*Fortran") as caught:
+        actual = eval_aim_moments(points, values, values, native, [6., 1.])
+    assert len(caught) == 1
+    assert native.basis_expansions[0].coefficients[0] == -1e-14
+    np.testing.assert_allclose(actual, expected, atol=1e-12)
+
+
 def test_aim_tile_screen_on_exponential_density():
     # Sample the sum of two normalized Slater densities on a seeded grid near the first site.
     if _load_partition_kernel(moments=True) is None:
