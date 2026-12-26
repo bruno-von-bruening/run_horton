@@ -165,9 +165,10 @@ configured ceiling and a possible memory-limit kill.
 
 ## Atomic multipoles
 
-ISA, LISA, GISA, and MBIS calculate through rank four by default. Use `--example --lmax 5` or
-set `lmax: 5` in the input YAML to include atomic 32-poles. Each atom gains 11 real spherical components
-in the `.mom` file and, when requested, 21 Cartesian components in `results_supp/<method>_Hortons_atomic_grid_evaluation.yml`.
+ISA, LISA, GISA, and MBIS calculate through rank five by default, including atomic 32-poles.
+Rank five contributes 11 real spherical components per atom in the `.mom` file and, when requested,
+21 Cartesian components in `results_supp/<method>_Hortons_atomic_grid_evaluation.yml`.
+To stop at rank four, use `--example --lmax 4` or set `lmax: 4` in the input YAML.
 
 The `.mom` file prints site coordinates to 10 decimal places and moments to 8
 by default. Set `mom_file_decimals` under `output` to override the moment

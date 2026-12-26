@@ -135,7 +135,7 @@ class horton_wpart_controller(controller_model):
     overlap_screening_cutoff: float = Field(
         default=1e-20, ge=0., le=1., allow_inf_nan=False,
         description="Normalized Gaussian overlap cutoff for global LISA Hessian pairs. Zero disables screening.")
-    lmax: Literal[4, 5] = Field(default=4, description="Maximum atomic multipole rank.")
+    lmax: Literal[4, 5] = Field(default=5, description="Maximum atomic multipole rank.")
     output: output_files = Field(default=output_files(), description="Filenames for calculation outputs.")
     
     solver: str | None = None

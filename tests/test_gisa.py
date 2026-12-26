@@ -33,7 +33,7 @@ def test_gisa_cli(tmp_path, monkeypatch):
 
         # Read Q10 on the first hydrogen from the rank-one row of the ORIENT export.
         lines = Path("moment.mom").read_text().splitlines()
-        headers = [i for i, line in enumerate(lines) if line.split()[-2:] == ["Rank", "4"]]
+        headers = [i for i, line in enumerate(lines) if line.split()[-2:] == ["Rank", "5"]]
         assert len(headers) == 2
         dipoles[basis] = float(lines[headers[0] + 2].split()[0])
 

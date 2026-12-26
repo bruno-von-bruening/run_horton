@@ -7,7 +7,7 @@ from qcp_objects import DEFAULT_CONVENTION
 from qcp_objects.convention.multipolar_ordering import CartesianComponentOrder
 
 
-def eval_aim_moments(points, weights, density, partition, nuclear_charges, *, max_rank=4,
+def eval_aim_moments(points, weights, density, partition, nuclear_charges, *, max_rank=5,
                      convention=DEFAULT_CONVENTION):
     """Return one row of primitive Cartesian charge moments per stockholder site.
 
