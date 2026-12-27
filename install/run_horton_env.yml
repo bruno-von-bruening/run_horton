@@ -6,6 +6,9 @@ dependencies:
   - pip
   - pydantic
   - rich
+  # qcp_density_operations links its Fortran kernel with -lblas during pip installation.
+  - blas=*=openblas
+  - libopenblas
   - numpy=1.26
   - scipy=1.15
   - pip:
