@@ -8,7 +8,9 @@ from qcp_density_operations import grid_settings as shared
 def grid_construction(model):
     # Render the selected radial formula from the shared implementation.
     radial = dedent(getsource(model.radial.build)).split("\n", 1)[1]
-    radial = dedent(radial).strip().replace("return ", "radial = ")
+    # The standalone header already imports grid. Strip the shared builder's lazy imports.
+    body = (line for line in dedent(radial).splitlines() if not line.startswith("from grid import "))
+    radial = "\n".join(body).strip().replace("return ", "radial = ")
     for field in type(model.radial).model_fields:
         radial = radial.replace(f"self.{field}", f"radial_settings[{field!r}]")
     if model.radial.scheme == "becke":

@@ -33,13 +33,14 @@ def main(argv=None):
     addar = par.add_argument
     addar("--version", action="version", version=__version__)
     addar('inp', nargs='?', help='Controller YAML file')
-    addar('--postprocess', action='store_true', help='Write ORIENT moments and QCP stockholder weights from existing job results')
+    addar('--postprocess', action='store_true', help='Write QCP stockholder weights and optional ORIENT moments from existing job results')
     addar('--example', action='store_true', help='Write horton_wpart_controller.yml in the current directory')
     addar('--script-name', metavar='FILE', help='Filename for the standalone Python script (default: NAME_script.py for NAME.yml or NAME_controller.yml)')
     addar('--method', help=f"Partitioning method", default=None, type=str.upper, choices=PARTITION_METHODS)
     addar('--basis', help='LISA or GISA radial basis, e.g. gbasis0 (HORTON-Part default) or set2-11-ravqz', default=None)
     addar('--wfn', type=str, help=f"Wave Function file")
-    addar('--lmax', type=int, choices=(4, 5), help="Maximum atomic multipole rank (5 includes 32-poles)")
+    addar('--lmax', type=str.lower, choices=("4", "5", "null"),
+          help="Maximum atomic multipole rank (5 includes 32-poles). Use null for weights only.")
     addar("--exc", action='store_true', help=f"Execute the calculation")
 
     # Show usage before importing calculation dependencies.
@@ -51,8 +52,10 @@ def main(argv=None):
         par.error("--example cannot be combined with an input file, --script-name, or --exc")
 
     # Controller settings can be supplied when writing an example.
-    settings = dict(method=args.method, basis=args.basis, wfn_file=args.wfn, lmax=args.lmax)
+    settings = dict(method=args.method, basis=args.basis, wfn_file=args.wfn)
     supplied = {key: value for key, value in settings.items() if value is not None}
+    if args.lmax is not None:
+        supplied["lmax"] = None if args.lmax == "null" else int(args.lmax)
     if not args.example and supplied:
         paths = {"wfn_file": "density.wave_function.wfn_file"}
         fields = [paths.get(key, key) for key in supplied]
@@ -67,8 +70,9 @@ def main(argv=None):
         from qcp_run_horton.parse.controller import horton_wpart_controller
 
         controller = horton_wpart_controller(args.inp)
-        postprocess(controller)
-        print(f"Wrote {controller.output.moments_file} and {controller.output.solution_file}")
+        moments = postprocess(controller)
+        outputs = [name for name in (moments, controller.output.solution_file) if name]
+        print("Wrote " + " and ".join(outputs))
         return
 
     # Generate the editable example or dispatch the requested calculation.

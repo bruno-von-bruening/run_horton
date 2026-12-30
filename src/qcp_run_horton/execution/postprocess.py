@@ -36,9 +36,6 @@ def aim_distribution(stockholder, manifest):
         with np.load(checkpoint, allow_pickle=False) as sample:
             if not np.array_equal(stockholder.centers, sample["atcoords"]):
                 raise ValueError("Stockholder centers differ from density checkpoint coordinates")
-            if manifest["settings"]["method"].upper() == "LISA":
-                files["kld_derivatives"] = str(Path(files["weights"]).with_name("kld_derivatives.yml"))
-                write_kld_derivatives(files["kld_derivatives"], files["weights"], sample, manifest["settings"])
             values = eval_aim_moments(sample["points"], sample["weights"], sample["density"],
                                       stockholder, sample["atcorenums"], max_rank=rank)
         manifest["aim_weights_sha256"] = weights_hash
@@ -99,22 +96,33 @@ def postprocess(controller, manifest_file=None, *, generated_density=None, densi
         files["density_resources"] = str(DENSITY_REPORT)
         files["main_run_resources"] = str(HORTON_REPORT)
 
-    # Export the common-grid AIM moments from the fitted weights.
+    # Load the fit for solution export and optional AIM integration.
     stockholder = FortranStockholderPartition.from_horton_output(files["weights"])
     if isinstance(stockholder, FortranStockholderPartition):
         stockholder.num_threads = controller.hardware_setup.num_threads or 1
-    distribution = aim_distribution(stockholder, manifest)
-    # Keep the full Cartesian tensors and their convention alongside the ORIENT projection.
-    aim_file = Path("own_eval_mom.yml")
-    document = distribution.model_dump(mode="json", exclude_none=True)
-    aim_file.write_text(yaml.safe_dump(document, sort_keys=False, indent=4), encoding="utf-8")
-    files["aim_moments"] = str(aim_file)
 
-    filename = controller.output.moments_file
-    decimals = controller.output.mom_file_decimals
-    distribution.write_orient_moment_file(filename, decimal_places=decimals,
-                                          coordinate_decimal_places=max(10, decimals), df_type=controller.method)
-    files["moments"] = filename
+    # LISA reports the final fit objective even when the user defers moment integration.
+    checkpoint = files.get("density")
+    if manifest["settings"]["method"].upper() == "LISA" and checkpoint and Path(checkpoint).is_file():
+        with np.load(checkpoint, allow_pickle=False) as sample:
+            files["kld_derivatives"] = str(Path(files["weights"]).with_name("kld_derivatives.yml"))
+            write_kld_derivatives(files["kld_derivatives"], files["weights"], sample, manifest["settings"])
+
+    # A null rank leaves the fitted weights available for independent integration.
+    filename = None
+    if manifest["settings"]["lmax"] is not None:
+        distribution = aim_distribution(stockholder, manifest)
+        # Keep the full Cartesian tensors and their convention alongside the ORIENT projection.
+        aim_file = Path("own_eval_mom.yml")
+        document = distribution.model_dump(mode="json", exclude_none=True)
+        aim_file.write_text(yaml.safe_dump(document, sort_keys=False, indent=4), encoding="utf-8")
+        files["aim_moments"] = str(aim_file)
+
+        filename = controller.output.moments_file
+        decimals = controller.output.mom_file_decimals
+        distribution.write_orient_moment_file(filename, decimal_places=decimals,
+                                              coordinate_decimal_places=max(10, decimals), df_type=controller.method)
+        files["moments"] = filename
 
     # Export the same fit used to construct the AIM densities.
     solution_file = controller.output.solution_file

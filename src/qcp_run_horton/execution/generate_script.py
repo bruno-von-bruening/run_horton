@@ -117,7 +117,7 @@ def prepare_script(controller, filename, *, config_metadata=None, input_director
 
     if method == "LISA":
         output_files["coefficient_history"] = "results_supp/coefficient_history.yml"
-    if controller.output.horton_atomic_moments:
+    if controller.lmax is not None and controller.output.horton_atomic_moments:
         output_files["multipoles"] = f"results_supp/{controller.method}_Hortons_atomic_grid_evaluation.yml"
 
     # Render only the code reached by this calculation.
@@ -144,7 +144,7 @@ def partition_setup(method, settings):
     helpers = []
     lines = []
     options = ["coordinates=mol.atcoords", "numbers=mol.atnums", "pseudo_numbers=mol.atnums",
-               "grid=sampled.grid", "moldens=sampled.density", 'lmax=part_settings["lmax"]',
+               "grid=sampled.grid", "moldens=sampled.density", 'lmax=part_settings["lmax"] or 0',
                'maxiter=part_settings["solver_settings"]["maxiter"]', 'threshold=part_settings["solver_settings"]["threshold"]']
     classes = {"ISA": "horton_part.ISAWPart", "MBIS": "CheckedMBISWPart",
                "GISA": "CheckedGaussianISAWPart", "LISA": "horton_part.LinearISAWPart"}

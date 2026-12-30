@@ -11,6 +11,16 @@ from qcp_run_horton.execution.main import main
 from qcp_run_horton.parse.controller import horton_wpart_controller
 
 
+@pytest.mark.parametrize(("args", "expected"), [([], 5), (["--lmax", "4"], 4), (["--lmax", "null"], None)])
+def test_example_rank(tmp_path, monkeypatch, args, expected):
+    from qcp_run_horton.cli import main as cli
+
+    # A null example must survive both generation and controller reload.
+    monkeypatch.chdir(tmp_path)
+    cli(["--example", "--method", "ISA", *args])
+    assert horton_wpart_controller("horton_wpart_controller.yml").lmax == expected
+
+
 def test_generated_grid_defaults(tmp_path, monkeypatch):
     # Generate the same editable input file as the CLI.
     monkeypatch.chdir(tmp_path)

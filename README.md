@@ -170,6 +170,15 @@ Rank five contributes 11 real spherical components per atom in the `.mom` file a
 21 Cartesian components in `results_supp/<method>_Hortons_atomic_grid_evaluation.yml`.
 To stop at rank four, use `--example --lmax 4` or set `lmax: 4` in the input YAML.
 
+To fit stockholder weights and defer multipole integration, set `lmax: null`
+at the top level of the controller YAML or use `--example --lmax null`.
+This skips both the common-grid
+integration and the optional HORTON atomic-grid moments, even if
+`output.horton_atomic_moments` is true. The fit still writes the weight file,
+the solution (by default `results_supp/solution.yml`), and the KLD history.
+LISA also keeps its final KLD derivatives. Use the saved solution as the
+stockholder input for a separate DMP evaluation.
+
 The `.mom` file prints site coordinates to 10 decimal places and moments to 8
 by default. Set `mom_file_decimals` under `output` to override the moment
 precision. Site coordinates use at least 10 places and match any higher
@@ -425,7 +434,7 @@ with np.load("density-r300-a302.npz", allow_pickle=False) as data:
     print(data["density"].shape, data["weights"] @ data["density"])
 ```
 
-With `horton_atomic_moments: true` under `output`, the script writes atomic charges, Cartesian moments and real spherical moments to
+With `lmax` set to 4 or 5 and `horton_atomic_moments: true` under `output`, the script writes atomic charges, Cartesian moments and real spherical moments to
 `results_supp/<method>_Hortons_atomic_grid_evaluation.yml`. The `convention` entry specifies the site origin,
 units and component order for both arrays. The order lists use one line per rank.
 For example, the spherical dipoles are `Q_10c, Q_11c, Q_11s`, and the Cartesian

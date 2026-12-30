@@ -288,7 +288,7 @@ def prepare_partition(mol, sampled, settings, basis_data, kld_history_file=None)
         pseudo_numbers=mol.atnums,
         grid=sampled.grid,
         moldens=sampled.density,
-        lmax=settings["lmax"],
+        lmax=settings["lmax"] or 0,
         maxiter=settings["solver_settings"]["maxiter"],
         threshold=settings["solver_settings"]["threshold"],
     )

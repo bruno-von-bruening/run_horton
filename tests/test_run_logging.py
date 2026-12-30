@@ -23,6 +23,32 @@ def run_cli(directory, config, filename="input.yml", extra_args=(), **streams):
                           cwd=directory, env=env, text=True, **streams)
 
 
+@pytest.mark.parametrize(("method", "solver"), [
+    ("ISA", None), ("MBIS", None), ("GISA", None), ("LISA", "sc"), ("LISA", "global-cvxopt_custom"),
+])
+def test_weights_only(tmp_path, method, solver):
+    # Explicit null suppresses both common-grid and optional atomic-grid moments.
+    wave = ROOT / "tests/example_files/pbe0_aug-cc-pVDZ_h2.fchk"
+    config = dict(method=method, solver=solver, lmax=None, hardware_setup={"num_threads": 1},
+                  density={"wave_function": {"wfn_file": str(wave)}},
+                  output={"horton_atomic_moments": True})
+    result = run_cli(tmp_path, config, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    manifest = yaml.safe_load((tmp_path / "store_results.yml").read_text())
+    assert manifest["settings"]["lmax"] is None
+    assert not {"moments", "aim_moments", "multipoles"}.intersection(manifest["files"])
+    assert (tmp_path / manifest["files"]["solution"]).is_file()
+    assert not (tmp_path / "moment.mom").exists()
+    assert not (tmp_path / "own_eval_mom.yml").exists()
+    assert "partition.do_moments()" not in (tmp_path / "input_script.py").read_text()
+
+    # The final LISA objective is independent of the optional moment integration.
+    if method == "LISA":
+        diagnostics = yaml.safe_load((tmp_path / manifest["files"]["kld_derivatives"]).read_text())
+        assert np.isfinite(diagnostics["kld"])
+        assert diagnostics["solver"] == solver
+
+
 @pytest.mark.parametrize("lmax", [4, 5])
 def test_horton_config_loads_after_run(tmp_path, lmax):
     # Execute a hydrogen calculation with the named controller file.
