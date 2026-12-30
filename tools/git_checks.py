@@ -23,4 +23,6 @@ if __name__ == "__main__":
         packages=("qcp_global_utils", "qcp_objects"),
         project_distribution="qcp_run_horton",
         git_distributions={"density_operations": "qcp_density_operations"},
+        # Let Conda solve the OpenBLAS build selector and test the installed native kernel.
+        pre_push_test=("python", "-B", "-I", "-m", "pytest", "-o", "pythonpath=", "tests"),
     )
